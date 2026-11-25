@@ -1,0 +1,606 @@
+:root {
+  --ink: #18232d;
+  --blue: #234576;
+  --paper: #f7f6ef;
+  --card: #fbfaf5;
+  --line: #d2d4cc;
+  --muted: #59626b;
+  --selected: #dbe5ef;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: 'Golos Text Variable', sans-serif;
+}
+a,
+.text-action {
+  color: var(--blue);
+  text-underline-offset: 0.19em;
+  text-decoration-thickness: 1px;
+}
+a:hover,
+.text-action:hover {
+  text-decoration: underline;
+}
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+:focus-visible {
+  outline: 3px solid #365e92;
+  outline-offset: 3px;
+}
+.container {
+  width: min(100%, 77rem);
+  margin-inline: auto;
+  padding-inline: clamp(1rem, 4vw, 3.25rem);
+}
+header {
+  border-bottom: 1px solid var(--line);
+  background: var(--card);
+}
+.header,
+.page-top,
+.actions,
+.nav-list,
+.filters {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.header,
+.page-top {
+  justify-content: space-between;
+}
+.header {
+  min-height: 4.5rem;
+}
+.brand,
+h1,
+h2,
+h3,
+.tile,
+.mantine-Modal-title {
+  font-family: 'Roboto Condensed Variable', 'Arial Narrow', sans-serif;
+}
+.brand {
+  font-weight: 800;
+  font-size: 2rem;
+  letter-spacing: -0.045em;
+  color: var(--blue);
+  text-decoration: none;
+}
+.brand span {
+  color: #a43932;
+}
+.nav-list,
+.rows {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.nav-list {
+  gap: 0.25rem;
+}
+.nav-list a,
+.links a {
+  display: block;
+  border-radius: 0.45rem;
+  padding: 0.55rem 0.85rem;
+  text-decoration: none;
+  color: var(--blue);
+  font-weight: 550;
+}
+.nav-list a:hover,
+.links a:hover,
+.text-action:hover {
+  background: #e8eae4;
+}
+.nav-list [aria-current='page'],
+.nav-list .sub-active,
+.switcher [aria-pressed='true'] {
+  background: var(--selected);
+  color: #19385e;
+  font-weight: 700;
+}
+main.container {
+  padding-top: clamp(1.25rem, 3vw, 2.6rem);
+  padding-bottom: 4rem;
+}
+h1,
+h2,
+h3,
+p,
+dl {
+  margin: 0;
+}
+h1 {
+  font-size: clamp(2.55rem, 5vw, 4.35rem);
+  line-height: 1.04;
+  letter-spacing: -0.045em;
+  font-weight: 750;
+  margin-bottom: 1.45rem;
+  color: var(--blue);
+}
+h2 {
+  font-size: clamp(1.4rem, 2.7vw, 1.95rem);
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  margin-bottom: 0.85rem;
+}
+h3,
+.mantine-Modal-title {
+  font-size: 1.35rem;
+  font-weight: 680;
+}
+.page-top {
+  margin-bottom: 1.15rem;
+}
+.page-top h1,
+.page-top h2 {
+  margin-bottom: 0;
+}
+section {
+  min-width: 0;
+  margin-block: 1rem 1.65rem;
+}
+p {
+  margin-block: 0.55rem;
+  overflow-wrap: anywhere;
+}
+.empty,
+.muted,
+small {
+  color: var(--muted);
+}
+.empty {
+  margin-block: 1rem;
+}
+.summary,
+.columns,
+.catalog,
+.fields,
+.form-body {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+.summary {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  margin-block: 0.85rem;
+}
+.summary > div {
+  border-top: 2px solid var(--blue);
+  padding: 0.75rem 0.2rem;
+}
+.summary dt {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.summary dd {
+  margin: 0.35rem 0 0;
+  font-weight: 600;
+}
+.columns {
+  grid-template-columns: 1fr 1fr;
+  align-items: start;
+}
+.panel,
+.calendar-layout > section,
+.auth-card,
+.narrow {
+  background: var(--card);
+  padding: clamp(1rem, 2.4vw, 1.6rem);
+  border: 1px solid var(--line);
+  border-radius: 0.85rem;
+}
+.auth-card {
+  max-width: 25rem;
+  margin: clamp(2rem, 10vh, 6rem) auto;
+}
+.narrow {
+  max-width: 40rem;
+  margin-inline: auto;
+}
+.form-body,
+.fields {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-inline-size: 0;
+  align-items: start;
+}
+.form-body fieldset.fields {
+  border: 1px solid var(--line);
+  padding: 1rem;
+  border-radius: 0.5rem;
+}
+.pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.form-actions {
+  margin-top: 1.25rem;
+}
+.filters {
+  align-items: flex-end;
+  margin-block: 1rem;
+}
+.filters > * {
+  min-width: 0;
+}
+.native-label {
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+.native-label input {
+  border: 1px solid #bfc4c7;
+  border-radius: 0.4rem;
+  height: 2.4rem;
+  padding: 0.35rem;
+  background: white;
+  min-width: 0;
+}
+.catalog {
+  grid-template-columns: repeat(3, 1fr);
+}
+.tile {
+  display: flex;
+  align-items: flex-end;
+  min-height: 7rem;
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--blue);
+  border-radius: 0.65rem;
+  padding: 1.15rem;
+  background: var(--card);
+  color: var(--blue);
+  font-size: clamp(1.4rem, 3vw, 2.1rem);
+  font-weight: 700;
+  line-height: 1.1;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.tile:hover {
+  background: var(--selected);
+  text-decoration: none;
+}
+.rows li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.4rem 1rem;
+  border-bottom: 1px solid var(--line);
+  padding: 0.8rem 0.1rem;
+  overflow-wrap: anywhere;
+}
+.text-action,
+.file-button {
+  border: 0;
+  background: transparent;
+  color: var(--blue);
+  cursor: pointer;
+  font-size: 0.9rem;
+  font-weight: 550;
+  padding: 0.4rem 0.15rem;
+  text-decoration: underline;
+}
+.file-button:focus-within {
+  outline: 2px solid var(--blue);
+}
+.file-button input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.back {
+  display: inline-block;
+  margin-bottom: 0.7rem;
+}
+.links a {
+  border: 1px solid var(--line);
+  font-size: 0.9rem;
+}
+.calendar-controls {
+  align-items: end;
+  gap: 0.5rem;
+}
+.calendar {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  margin-top: 0.8rem;
+}
+.calendar th {
+  font-size: 0.76rem;
+  color: var(--muted);
+  font-weight: 500;
+  padding: 0.25rem;
+}
+.calendar-day {
+  border: 0;
+  border-radius: 0.4rem;
+  background: transparent;
+  display: block;
+  color: var(--ink);
+  width: 100%;
+  min-height: 2.65rem;
+  position: relative;
+  font:
+    400 0.91rem 'IBM Plex Mono',
+    monospace;
+  cursor: pointer;
+}
+.calendar-day:hover {
+  background: var(--selected);
+}
+.calendar-day[aria-pressed='true'] {
+  background: var(--blue);
+  color: white;
+  font-weight: 600;
+}
+.calendar-day span {
+  font-size: 0;
+  position: absolute;
+  width: 0.28rem;
+  height: 0.28rem;
+  background: currentColor;
+  border-radius: 50%;
+  bottom: 0.25rem;
+  left: calc(50% - 0.14rem);
+}
+.switcher {
+  display: flex;
+  gap: 0.3rem;
+}
+.switcher button {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 0.45rem;
+  padding: 0.45rem 0.85rem;
+  cursor: pointer;
+}
+.program-panel {
+  padding-top: 1rem;
+}
+.plan-text {
+  overflow-wrap: anywhere;
+  max-width: 60ch;
+  line-height: 1.8;
+}
+.plan-text p {
+  margin-block: 1.1rem;
+}
+.plan-text p strong:first-child {
+  font-family: 'Roboto Condensed Variable', sans-serif;
+  color: var(--blue);
+  font-size: 1.25rem;
+}
+.plan-text pre {
+  white-space: pre-wrap;
+}
+details summary {
+  cursor: pointer;
+  color: var(--blue);
+  font-weight: 550;
+}
+.error-line {
+  padding: 0.75rem;
+  border: 1px solid #a43932;
+  margin-bottom: 0.75rem;
+}
+.mantine-Button-root,
+.mantine-Input-input {
+  border-radius: 0.45rem;
+}
+.mantine-Input-input {
+  color: var(--ink);
+}
+.mantine-Modal-content {
+  background: var(--card);
+  border-radius: 0.85rem;
+}
+.mantine-Modal-header {
+  background: var(--card);
+}
+.mantine-Modal-title {
+  color: var(--blue);
+}
+@media (max-width: 48rem) {
+  main.container {
+    padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
+  }
+  .header {
+    min-height: 3.55rem;
+  }
+  .header nav {
+    position: fixed;
+    z-index: 10;
+    bottom: 0;
+    inset-inline: 0;
+    background: var(--card);
+    border-top: 1px solid var(--line);
+    padding: 0.4rem 0.4rem calc(0.4rem + env(safe-area-inset-bottom));
+  }
+  .nav-list {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.1rem;
+    text-align: center;
+  }
+  .nav-list a {
+    padding: 0.75rem 0.05rem;
+    font-size: 0.83rem;
+  }
+  .columns {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .calendar-layout > section {
+    margin-block: 0.55rem;
+  }
+  .summary {
+    grid-template-columns: 1fr 1fr;
+  }
+  .catalog {
+    grid-template-columns: 1fr;
+    gap: 0.55rem;
+  }
+  .tile {
+    min-height: 3.75rem;
+    align-items: center;
+    border-top: 1px solid var(--line);
+    border-left: 3px solid var(--blue);
+  }
+  .page-top {
+    align-items: flex-start;
+  }
+  .calendar-day {
+    min-height: 2.55rem;
+  }
+}
+@media (max-width: 24rem) {
+  .pair {
+    grid-template-columns: 1fr;
+  }
+  .actions {
+    gap: 0.45rem;
+  }
+  .calendar-controls {
+    gap: 0.3rem;
+  }
+}
+
+@media (max-width: 48rem) {
+  .calendar-layout > .panel {
+    grid-row: 1;
+  }
+}
+.weight-card {
+  position: relative;
+}
+.weight-card:has(.weight-toggle:is(:hover, :focus-visible, [aria-expanded='true'])) {
+  background: var(--selected);
+}
+.weight-toggle {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--blue);
+  font: inherit;
+  cursor: pointer;
+}
+.weight-toggle::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.weight-toggle:focus-visible::after {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.weight-chevron {
+  display: inline-block;
+  width: 0.45rem;
+  height: 0.45rem;
+  margin: 0 0.55rem 0.18rem;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+.weight-toggle[aria-expanded='true'] .weight-chevron {
+  transform: rotate(225deg);
+  margin-bottom: -0.05rem;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.weight-history {
+  margin: 0.75rem 0 0;
+}
+.weight-head,
+.weight-periods,
+.weight-reading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.weight-head {
+  justify-content: space-between;
+}
+.weight-head h2 {
+  margin: 0;
+}
+.weight-periods {
+  gap: 0.15rem;
+}
+.weight-periods button {
+  padding: 0.45rem 0.6rem;
+  border: 0;
+  border-radius: 0.4rem;
+  color: var(--muted);
+  background: transparent;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+.weight-periods button[aria-pressed='true'] {
+  color: var(--blue);
+  background: var(--selected);
+  font-weight: 650;
+}
+.weight-reading {
+  margin: 0.9rem 0 0.55rem;
+  font-variant-numeric: tabular-nums;
+}
+.weight-reading strong {
+  color: var(--blue);
+  font-size: 1.35rem;
+}
+.weight-reading time,
+.weight-plot text {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.weight-plot {
+  display: block;
+  fill: var(--blue);
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+.weight-plot text {
+  fill: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.weight-grid {
+  stroke: var(--line);
+}
+.weight-guide {
+  stroke: var(--muted);
+  stroke-dasharray: 2 5;
+}
+.weight-line {
+  fill: none;
+  stroke: var(--blue);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.weight-dot {
+  stroke: var(--card);
+  stroke-width: 2;
+}
