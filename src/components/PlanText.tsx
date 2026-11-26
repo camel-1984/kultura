@@ -1,11 +1,11 @@
-import { useState } from 'react'
-import { Button, Textarea } from '@mantine/core'
+import { useEffect, useRef, useState } from 'react'
+import { Textarea } from '@mantine/core'
 import Markdown from 'react-markdown'
 import remarkBreaks from 'remark-breaks'
 import { Dialog, Form, useIdForEntry } from './Forms'
 import { useMutation } from '../store'
 const plugins = [remarkBreaks]
-export function PlanMarkdown({ text }: { text: string }) {
+function PlanMarkdown({ text }: { text: string }) {
   return (
     <div className="plan-text">
       <Markdown skipHtml disallowedElements={['img']} remarkPlugins={plugins}>
@@ -19,12 +19,14 @@ function PlanEditor({
   slot,
   name,
   text,
+  anchor,
   close,
 }: {
   program: string
   slot: string
   name: string
   text: string
+  anchor: HTMLElement
   close: () => void
 }) {
   const [draft, setDraft] = useState(text),
@@ -33,15 +35,16 @@ function PlanEditor({
   const [legacy] = useState(() => {
     try {
       return localStorage.getItem(
-        'kultura:plan:v1:' + (slot === 'overview' ? 'program:' + program : 'day:' + slot),
+        'kultura:plan:v1:day:' + slot,
       )
     } catch {
       return null
     }
   })
   return (
-    <Dialog title={name} close={close}>
+    <Dialog title={name} anchor={anchor} close={close}>
       <Form
+        saveDisabled={draft.trim() === text.trim()}
         submit={async () => {
           await mutate({ kind: 'plan', id, programId: program, key: slot, text: draft })
           close()
@@ -61,12 +64,6 @@ function PlanEditor({
           minRows={8}
           maxRows={16}
         />
-        {draft && (
-          <details>
-            <summary>Предпросмотр</summary>
-            <PlanMarkdown text={draft} />
-          </details>
-        )}
       </Form>
     </Dialog>
   )
@@ -77,17 +74,33 @@ export default function PlanText(props: {
   name: string
   text: string
   readOnly: boolean
+  scrollTo: boolean
 }) {
-  const [edit, setEdit] = useState(false)
+  const [edit, setEdit] = useState<HTMLElement>()
+  const card = useRef<HTMLElement>(null)
+  const { name, text, readOnly, scrollTo } = props
+  const displayName = name.replace(/^Full Body ([ABC])$/, 'Full\u00a0Body\u00a0$1')
+  useEffect(() => {
+    if (scrollTo) card.current?.scrollIntoView({ block: 'nearest' })
+  }, [scrollTo])
   return (
-    <>
-      {!props.readOnly && (
-        <Button variant="default" onClick={() => setEdit(true)}>
-          {props.text ? 'Редактировать' : 'Добавить текст'}
-        </Button>
+    <article className="panel plan-card" ref={card} data-editable={!readOnly}>
+      <h2>
+        {readOnly ? displayName : (
+          <button
+            className="plan-open"
+            type="button"
+            aria-label={'Редактировать: ' + name}
+            onClick={(e) => setEdit(e.currentTarget)}
+          >
+            {displayName}
+          </button>
+        )}
+      </h2>
+      {text ? <PlanMarkdown text={text} /> : (
+        <p className="muted">План дня пока пуст.</p>
       )}
-      {props.text ? <PlanMarkdown text={props.text} /> : <p className="empty">Текста пока нет.</p>}
-      {edit && <PlanEditor {...props} close={() => setEdit(false)} />}
-    </>
+      {edit && <PlanEditor {...props} name={displayName} anchor={edit} close={() => setEdit(undefined)} />}
+    </article>
   )
 }

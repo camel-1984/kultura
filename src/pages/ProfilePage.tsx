@@ -1,175 +1,113 @@
 import { useState } from 'react'
-import { Button, TextInput } from '@mantine/core'
-import { Link } from 'react-router-dom'
-import type { PersonalRecord } from '../domain'
-import { formatDate } from '../dates'
+import { Chronology } from '../components/Chronology'
+import { Button, NativeSelect } from '@mantine/core'
+import { recordExercises, type PersonalRecord } from '../domain'
+import { formatDate, formatNumber } from '../dates'
 import { useDiary, useMutation, useStore } from '../store'
-import {
-  Confirm,
-  Dialog,
-  Form,
-  Field,
-  DayField,
-  str,
-  num,
-  optional,
-  useIdForEntry,
-} from '../components/Forms'
-import type { Change } from '../../server/validation'
-function RecordEditor({ record, close }: { record?: PersonalRecord; close: () => void }) {
+import { Dialog, Form, Field, DayField, str, num, optional, useIdForEntry } from '../components/Forms'
+function RecordEditor({ record, anchor, close }: { record?: PersonalRecord; anchor: HTMLElement; close: () => void }) {
   const id = useIdForEntry(record?.id),
-    mutate = useMutation(),
-    [confirm, setConfirm] = useState(false)
-  if (confirm)
-    return (
-      <Confirm
-        title={'Удалить рекорд «' + record!.name + '»?'}
-        close={() => setConfirm(false)}
-        action={async () => {
-          await mutate({ kind: 'delete', table: 'records', id })
-          close()
-        }}
-      />
-    )
+    mutate = useMutation()
   return (
-    <Dialog title="Личный рекорд" close={close}>
+    <Dialog title="Личный рекорд" anchor={anchor} close={close}>
       <Form
         submit={async (f) => {
+          const name = recordExercises.find((exercise) => exercise === str(f, 'name'))
+          if (!name) throw new Error('Выберите упражнение.')
           await mutate({
             kind: 'record',
-            entry: { id, name: str(f, 'name'), weight: num(f, 'weight'), date: optional(f, 'date') },
+            entry: { id, name, weight: num(f, 'weight'), reps: num(f, 'reps'), date: optional(f, 'date') },
           })
           close()
         }}
-        extra={
-          record && (
-            <Button variant="subtle" color="red" onClick={() => setConfirm(true)}>
-              Удалить…
-            </Button>
-          )
+        remove={
+          record
+            ? async () => {
+                await mutate({ kind: 'delete', table: 'records', id })
+                close()
+              }
+            : undefined
         }
       >
-        <TextInput name="name" label="Упражнение" defaultValue={record?.name} maxLength={100} required />
-        <Field name="weight" label="Вес, кг" value={record?.weight} required />
+        <NativeSelect name="name" label="Упражнение" required
+          defaultValue={recordExercises.some((exercise) => exercise === record?.name) ? record?.name : ''}>
+          <option value="" disabled>Выберите упражнение</option>
+          {recordExercises.map((exercise) => <option key={exercise}>{exercise}</option>)}
+        </NativeSelect>
+        <div className="fields pair">
+          <Field name="weight" label="Масса, кг" value={record?.weight} required />
+          <Field name="reps" label="Повторения" value={record?.reps} min={1} max={1000} step={1} required />
+        </div>
         <DayField label="Дата рекорда" value={record?.date} />
       </Form>
     </Dialog>
   )
 }
-function Backup() {
-  const [file, setFile] = useState<File>(),
-    [status, setStatus] = useState(''),
-    mutate = useMutation(!file)
-  return (
-    <section>
-      <h2>Резервная копия</h2>
-      <div className="actions">
-        <Button component="a" href="/api/backup" download variant="default">
-          Скачать JSON
-        </Button>
-        <label className="file-button">
-          Восстановить из JSON
-          <input
-            type="file"
-            accept=".json,application/json"
-            onChange={(e) => {
-              setFile(e.target.files?.[0])
-              e.target.value = ''
-              setStatus('')
-            }}
-          />
-        </label>
-      </div>
-      {file && (
-        <Confirm
-          title={'Заменить историю данными из «' + file.name + '»?'}
-          label="Восстановить"
-          close={() => setFile(undefined)}
-          action={async () => {
-            if (file.size > 24 * 1024 * 1024) throw new Error('Файл больше 24 МБ.')
-            let backup: Extract<Change, { kind: 'restore' }>['backup']
-            try {
-              backup = JSON.parse(await file.text())
-            } catch {
-              throw new Error('Не удалось прочитать JSON.')
-            }
-            await mutate({ kind: 'restore', backup })
-            setFile(undefined)
-            setStatus('История восстановлена.')
-          }}
-        />
-      )}
-      {status && <p role="status">{status}</p>}
-    </section>
-  )
-}
-export function ProfilePage() {
+export default function ProfilePage() {
   const d = useDiary(),
     { logout } = useStore(),
     p = d.profile!
-  const [edit, setEdit] = useState<{ record?: PersonalRecord }>(),
+  const [edit, setEdit] = useState<{ record?: PersonalRecord; anchor: HTMLElement }>(),
     [error, setError] = useState('')
+  const weight = d.latestWeight
+  const age =
+    Number(d.today.slice(0, 4)) - Number(p.birth.slice(0, 4)) -
+    Number(d.today.slice(5) < p.birth.slice(5))
   return (
     <>
       <div className="page-top">
         <h1>Профиль</h1>
-        <Button variant="default" onClick={() => void logout().catch((e) => setError(e.message))}>
-          Выйти
-        </Button>
-      </div>
-      {error && <p role="alert">{error}</p>}
-      <section className="panel">
-        <div className="page-top">
-          <div>
-            <h2>{p.name}</h2>
-            <small>@{d.username}</small>
-          </div>
-          <Link to="/profile/measurements">Изменить профиль</Link>
+        <div className="actions">
+          <Button variant="default" onClick={(e) => setEdit({ anchor: e.currentTarget })}>
+            Добавить рекорд
+          </Button>
+          <Button variant="default" onClick={() => void logout().catch((e) => setError(e.message))}>
+            Выйти
+          </Button>
         </div>
-        <dl className="summary">
+      </div>
+      {error && <p className="error-line" role="alert">{error}</p>}
+      <section className="panel">
+        <h2>{p.name}</h2>
+        <dl className="summary summary-large-values">
+          <div>
+            <dt>Масса</dt>
+            <dd>{weight === null ? 'Нет замеров' : formatNumber(weight) + ' кг'}</dd>
+          </div>
           <div>
             <dt>Рост</dt>
-            <dd>{p.height} см</dd>
+            <dd>{formatNumber(p.height)} см</dd>
           </div>
           <div>
-            <dt>Дата рождения</dt>
-            <dd>{formatDate(p.birth)}</dd>
+            <dt>Возраст</dt>
+            <dd>{age}</dd>
           </div>
           <div>
-            <dt>Часовой пояс</dt>
-            <dd>{p.zone}</dd>
+            <dt>Зарегистрирован</dt>
+            <dd>{p.diaryStartedOn ? formatDate(p.diaryStartedOn) : 'Дата неизвестна'}</dd>
           </div>
-          {p.startedOn && (
-            <div>
-              <dt>Начало тренировок</dt>
-              <dd>{formatDate(p.startedOn)}</dd>
-            </div>
-          )}
         </dl>
       </section>
       <section>
-        <div className="page-top">
-          <h2>Личные рекорды</h2>
-          <Button variant="default" onClick={() => setEdit({})}>
-            Добавить рекорд
-          </Button>
-        </div>
+        <h2 className="history-title">История рекордов</h2>
         {!d.records.length && <p className="empty">Рекордов пока нет.</p>}
         <ul className="rows">
           {d.records.map((r) => (
             <li key={r.id}>
               <div>
-                <strong>{r.name}</strong> · {r.weight} кг{r.date && ' · ' + formatDate(r.date)}
+                <strong>{r.name}</strong> · {formatNumber(r.weight)} кг
+                {r.reps !== null && <> <span className="record-times">×</span> {r.reps}</>}
+                {r.date && ' · ' + formatDate(r.date)}
               </div>
-              <button className="text-action" onClick={() => setEdit({ record: r })}>
+              <button className="text-action" onClick={(e) => setEdit({ record: r, anchor: e.currentTarget })}>
                 Изменить
               </button>
             </li>
           ))}
         </ul>
       </section>
-      <Backup />
-      {edit && <RecordEditor record={edit.record} close={() => setEdit(undefined)} />}
+      <Chronology />
+      {edit && <RecordEditor record={edit.record} anchor={edit.anchor} close={() => setEdit(undefined)} />}
     </>
   )
 }

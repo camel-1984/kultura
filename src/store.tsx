@@ -4,6 +4,8 @@ import type { Change } from '../server/validation'
 import type { State, Values } from './domain'
 import { dateValue, isDate, parseDate } from './dates'
 
+export const isDesktop = window.location.protocol === 'kultura:'
+
 class ApiError extends Error {
   constructor(
     public status: number,
@@ -26,7 +28,8 @@ export async function api<T>(url: string, body?: unknown): Promise<T> {
           },
     )
   } catch {
-    throw new Error('Нет связи с сервером. Проверьте подключение и повторите.')
+    throw new Error(isDesktop ? 'Не удалось открыть локальные данные. Повторите попытку.' :
+      'Нет связи с сервером. Проверьте подключение и повторите.')
   }
   if (!response.ok) {
     const error = await response.json().catch(() => ({}))
@@ -34,7 +37,7 @@ export async function api<T>(url: string, body?: unknown): Promise<T> {
   }
   return response.json()
 }
-export function monthRange(date: string) {
+function monthRange(date: string) {
   const d = parseDate(date)
   return { from: date.slice(0, 7) + '-01', to: dateValue(new Date(d.getFullYear(), d.getMonth() + 1, 0)) }
 }
@@ -51,10 +54,19 @@ function queryRange(path: string, search: string, today: string) {
     const from = isDate(p.get('from') ?? '') ? p.get('from')! : shiftDate(to, -29)
     return { from: from > to ? to : from, to }
   }
-  return monthRange(isDate(date) ? date : today)
+  const selected = isDate(date) ? date : today
+  const month = monthRange(selected)
+  if (path === '/recovery') {
+    const start = parseDate(month.from)
+    start.setMonth(start.getMonth() - 11)
+    return { from: dateValue(start), to: month.to }
+  }
+  return month
 }
 function requestQuery(path: string, search: string, today: string) {
   const params = new URLSearchParams(queryRange(path, search, today))
+  if (path === '/profile') params.set('chronology', '1')
+  if (path === '/nutrition') params.set('nutrition', '1')
   const program = path.match(/^\/programs\/([^/]+)$/)?.[1]
   const version = new URLSearchParams(search).get('version')
   if (program) params.set('program', program)
@@ -65,6 +77,7 @@ type Store = {
   getRevision: () => number
   data: State | null
   ready: boolean
+  canRegister: boolean
   error: string
   refresh: () => Promise<void>
   logout: () => Promise<void>
@@ -78,6 +91,7 @@ export function Provider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<State | null>(null)
   const [loaded, setLoaded] = useState('')
   const [ready, setReady] = useState(false)
+  const [canRegister, setCanRegister] = useState(false)
   const [error, setError] = useState('')
   const seq = useRef(0)
   const here = useRef(location)
@@ -87,10 +101,11 @@ export function Provider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     const run = ++seq.current
     try {
-      const { signedIn } = await api<{ signedIn: boolean }>('session')
+      const session = snapshot.current ? { signedIn: true }
+        : await api<{ signedIn: boolean; canRegister?: boolean }>('session')
       let next: State | null = null
       let query = ''
-      if (signedIn) {
+      if (session.signedIn) {
         const { pathname, search } = here.current
         const guessed = snapshot.current?.today ?? dateValue(new Date())
         query = requestQuery(pathname, search, guessed)
@@ -102,6 +117,7 @@ export function Provider({ children }: { children: ReactNode }) {
         }
       }
       if (run === seq.current) {
+        setCanRegister(Boolean(session.canRegister))
         snapshot.current = next
         setData(next)
         setLoaded(query)
@@ -154,6 +170,7 @@ export function Provider({ children }: { children: ReactNode }) {
   return (
     <Context.Provider
       value={{
+        canRegister,
         getRevision: () => snapshot.current?.revision ?? 0,
         data,
         ready: ready && (!data || loaded === query),

@@ -1,13 +1,14 @@
-import { randomBytes, createHash } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import { hash, verify, Algorithm } from '@node-rs/argon2'
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { db, first, assert, type Connection } from './db.js'
 import { credentials } from './validation.js'
+import { digest } from './diary.js'
 
 export const origin = new URL(process.env.APP_ORIGIN ?? 'http://localhost:5173').origin
-export const digest = (value: string) => createHash('sha256').update(value).digest('hex')
+export { digest } from './diary.js'
 const token = () => randomBytes(32).toString('base64url')
 const options = { algorithm: Algorithm.Argon2id, memoryCost: 65536, timeCost: 3, parallelism: 1 }
 export const passwordHash = (value: string) => hash(value, options)

@@ -19,6 +19,27 @@ export function isDate(value: string) {
   return !Number.isNaN(date.getTime()) && dateValue(date) === value
 }
 
+export function formatInputDate(value: string) {
+  const [year, month, day] = value.split('-')
+  const shortYear = Number(year) >= 1950 && Number(year) <= 2049 ? year.slice(2) : year
+  return [day, month, shortYear].join('/')
+}
+
+export function maskInputDate(value: string) {
+  const digits = value.replace(/\D/g, '').slice(0, 8)
+  return [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4)].filter(Boolean).join('/')
+}
+
+export function parseInputDate(value: string) {
+  const parts = /^(\d{2})\/(\d{2})\/(\d{2}|\d{4})$/.exec(value.trim())
+    ?? /^(\d{2})(\d{2})(\d{2}|\d{4})$/.exec(value.trim())
+  if (!parts) return ''
+  const [, day, month, year] = parts
+  const fullYear = year.length === 4 ? year : (Number(year) < 50 ? '20' : '19') + year
+  const date = [fullYear, month, day].join('-')
+  return isDate(date) ? date : ''
+}
+
 export function formatDate(value: string, short = false) {
   return (short ? shortDateFormatter : dateFormatter).format(parseDate(value))
 }
@@ -29,8 +50,4 @@ export function formatNumber(value: number) {
 
 export function includesDate(period: Period, date: string) {
   return period.start <= date && (!period.end || date <= period.end)
-}
-
-export function latestFirst<T extends { date: string }>(entries: T[]) {
-  return [...entries].reverse().sort((left, right) => right.date.localeCompare(left.date))
 }

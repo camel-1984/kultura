@@ -1,21 +1,21 @@
 import { useState } from 'react'
-import { Checkbox, Button, NativeSelect } from '@mantine/core'
-import { useDiary, useMutation, useLatestValues } from '../store'
-import { Confirm, Dialog, Form, Field, DayField, str, num, optional, maybeNum, useIdForEntry } from './Forms'
-import { includesDate, formatDate } from '../dates'
+import { Checkbox, NativeSelect } from '@mantine/core'
+import { useDiary, useMutation } from '../store'
+import { Dialog, Form, Field, DayField, str, num, optional, maybeNum, useIdForEntry } from './Forms'
+import { includesDate } from '../dates'
 import { stageLabels, type NutritionStage, type ProgramPeriod, type Stage } from '../domain'
 
-export type PeriodEditorProps = {
+type PeriodEditorProps = {
   kind: 'stage' | 'period'
   choice: string
   entry?: NutritionStage | ProgramPeriod
+  anchor: HTMLElement
   close: () => void
 }
-export function PeriodEditor({ kind, choice, entry, close }: PeriodEditorProps) {
+export function PeriodEditor({ kind, choice, entry, anchor, close }: PeriodEditorProps) {
   const d = useDiary(),
     mutate = useMutation(),
     id = useIdForEntry(entry?.id)
-  const [confirm, setConfirm] = useState(false)
   const [selected, setSelected] = useState(choice)
   const [start, setStart] = useState(entry?.start ?? d.today)
   const stage = kind === 'stage'
@@ -24,55 +24,23 @@ export function PeriodEditor({ kind, choice, entry, close }: PeriodEditorProps) 
   const active = (stage ? d.stages : d.periods).find(
     (e) => e.id !== id && !e.end && e.start < start && includesDate(e, start),
   )
-  const profile = d.profile!
-  const last = useLatestValues(start).weight
-  const [suggest, setSuggest] = useState<{ kcal: number; protein: number; fatGrams: number; carbs: number }>()
-  function calculate() {
-    if (!last || !profile.sex) return
-    const w = last
-    const age =
-      Number(start.slice(0, 4)) -
-      Number(profile.birth.slice(0, 4)) -
-      (start.slice(5) < profile.birth.slice(5) ? 1 : 0)
-    const bmr = 10 * w + 6.25 * profile.height - 5 * age + (profile.sex === 'male' ? 5 : -161)
-    const kcal =
-      Math.round((bmr * 1.5 + (selected === 'gain' ? 250 : selected === 'cut' ? -250 : 0)) / 10) * 10
-    const protein = Math.round(1.8 * w),
-      fatGrams = Math.round(0.9 * w)
-    setSuggest({
-      kcal,
-      protein,
-      fatGrams,
-      carbs: Math.max(0, Math.round((kcal - 4 * protein - 9 * fatGrams) / 4)),
-    })
-  }
   const label = stage ? 'этап' : 'период'
-  if (confirm)
-    return (
-      <Confirm
-        title={'Удалить ' + label + ' с ' + formatDate(entry!.start) + '?'}
-        close={() => setConfirm(false)}
-        action={async () => {
-          await mutate({ kind: 'delete', table: stage ? 'stages' : 'periods', id })
-          close()
-        }}
-      />
-    )
   return (
-    <Dialog title={stage ? 'Этап питания' : 'Период программы'} close={close}>
+    <Dialog title={stage ? 'Этап питания' : 'Период программы'} close={close} anchor={anchor}>
       <Form
-        extra={
-          entry && (
-            <Button variant="subtle" color="red" onClick={() => setConfirm(true)}>
-              Удалить…
-            </Button>
-          )
+        remove={
+          entry
+            ? async () => {
+                await mutate({ kind: 'delete', table: stage ? 'stages' : 'periods', id })
+                close()
+              }
+            : undefined
         }
         submit={async (f) => {
           const dates = { id, start: str(f, 'start'), end: optional(f, 'end') },
             endPrevious = f.get('close') === 'on'
           if (dates.end && dates.end < dates.start) throw new Error('Дата окончания раньше начала периода.')
-          if (stage && optional(f, 'targetDate') && str(f, 'targetDate') < dates.start)
+          if (stage && str(f, 'targetDate') < dates.start)
             throw new Error('Желаемая дата должна быть не раньше начала этапа.')
           if (stage)
             await mutate({
@@ -83,7 +51,8 @@ export function PeriodEditor({ kind, choice, entry, close }: PeriodEditorProps) 
                 stage: selected as Stage,
                 weight: num(f, 'weight'),
                 fat: maybeNum(f, 'fat'),
-                targetDate: optional(f, 'targetDate'),
+                targetDate: str(f, 'targetDate'),
+                weeklyRate: num(f, 'weeklyRate'),
                 kcal: num(f, 'kcal'),
                 protein: num(f, 'protein'),
                 fatGrams: num(f, 'fatGrams'),
@@ -110,16 +79,13 @@ export function PeriodEditor({ kind, choice, entry, close }: PeriodEditorProps) 
           }
         />
         <div className="fields pair">
-          <label className="native-label">
-            Дата начала
-            <input
-              type="date"
-              name="start"
-              required
-              value={start}
-              onChange={(e) => setStart(e.target.value)}
-            />
-          </label>
+          <DayField
+            name="start"
+            label="Дата начала"
+            value={entry?.start ?? d.today}
+            onDateChange={setStart}
+            required
+          />
           <DayField name="end" label="Дата окончания" value={entry?.end} />
         </div>
         {active && (
@@ -128,30 +94,22 @@ export function PeriodEditor({ kind, choice, entry, close }: PeriodEditorProps) 
         {stage ? (
           <>
             <div className="fields pair">
-              <Field name="weight" label="Целевой вес, кг" value={s?.weight} required />
+              <Field name="weight" label="Целевая масса, кг" value={s?.weight} required />
               <Field name="fat" label="Целевой жир, %" min={1} max={100} value={s?.fat} />
-              <DayField name="targetDate" label="Желаемая дата" value={s?.targetDate} />
+              <DayField name="targetDate" label="Желаемая дата" value={s?.targetDate} required />
+              <Field
+                name="weeklyRate"
+                label="Темп изменения, кг/нед."
+                value={s?.weeklyRate}
+                min={-20}
+                max={20}
+                step={0.01}
+                placeholder="0,3"
+                required
+              />
             </div>
             <h3>Суточная цель</h3>
-            {profile.sex && last && (
-              <div>
-                <button type="button" className="text-action" onClick={calculate}>
-                  Рассчитать ориентир
-                </button>
-                {suggest && (
-                  <p className="muted">
-                    Формула Миффлина и Сан Жеора × 1,5.{' '}
-                    {selected === 'gain'
-                      ? '+250 ккал для набора.'
-                      : selected === 'cut'
-                        ? '−250 ккал для сушки.'
-                        : 'Поддержание без поправки.'}{' '}
-                    Белок 1,8 и жир 0,9 г/кг.
-                  </p>
-                )}
-              </div>
-            )}
-            <div className="fields pair" key={JSON.stringify(suggest)}>
+            <div className="fields pair">
               {(
                 [
                   ['kcal', 'Энергия, ккал', 20000],
@@ -164,7 +122,7 @@ export function PeriodEditor({ kind, choice, entry, close }: PeriodEditorProps) 
                   key={k}
                   name={k}
                   label={label}
-                  value={suggest?.[k] ?? s?.[k]}
+                  value={s?.[k]}
                   step={1}
                   min={k === 'kcal' ? 1 : 0}
                   max={max}

@@ -1,4 +1,4 @@
-import { Button, NativeSelect, TextInput } from '@mantine/core'
+import { NativeSelect, TextInput } from '@mantine/core'
 import { dateValue, formatDate, parseDate } from '../dates'
 
 const monthFormatter = new Intl.DateTimeFormat('ru-RU', { month: 'long' })
@@ -33,38 +33,37 @@ export function Calendar({
   )
   return (
     <section aria-labelledby="calendar-heading">
-      <h2 id="calendar-heading">Календарь</h2>
-      <div className="actions calendar-controls">
-        <NativeSelect
-          name="month"
-          label="Месяц"
-          data={months}
-          value={String(month)}
-          onChange={(event) => onSelect(dateValue(new Date(year, Number(event.currentTarget.value), 1)))}
-        />
-        <TextInput
-          key={year}
-          name="year"
-          label="Год"
-          type="number"
-          inputMode="numeric"
-          min={1000}
-          max={9999}
-          w="6rem"
-          defaultValue={year}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') event.currentTarget.blur()
-          }}
-          onBlur={(event) => {
-            const value = event.currentTarget.valueAsNumber
-            if (Number.isInteger(value) && value >= 1000 && value <= 9999 && value !== year)
-              onSelect(dateValue(new Date(value, month, 1)))
-            else event.currentTarget.value = String(year)
-          }}
-        />
-        <Button type="button" variant="default" onClick={() => onSelect(today)}>
-          Сегодня
-        </Button>
+      <div className="calendar-toolbar">
+        <h2 id="calendar-heading">Календарь</h2>
+        <div className="actions calendar-controls">
+          <NativeSelect
+            name="month"
+            label="Месяц"
+            data={months}
+            value={String(month)}
+            onChange={(event) => onSelect(dateValue(new Date(year, Number(event.currentTarget.value), 1)))}
+          />
+          <TextInput
+            key={year}
+            name="year"
+            label="Год"
+            type="number"
+            inputMode="numeric"
+            min={1000}
+            max={9999}
+            w="6rem"
+            defaultValue={year}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') event.currentTarget.blur()
+            }}
+            onBlur={(event) => {
+              const value = event.currentTarget.valueAsNumber
+              if (Number.isInteger(value) && value >= 1000 && value <= 9999 && value !== year)
+                onSelect(dateValue(new Date(value, month, 1)))
+              else event.currentTarget.value = String(year)
+            }}
+          />
+        </div>
       </div>
       <table className="calendar" aria-labelledby="calendar-heading">
         <thead>
@@ -83,6 +82,7 @@ export function Calendar({
                 if (day < 1 || day > last) return <td key={day} />
                 const cell = dateValue(new Date(year, month, day))
                 const hasEntry = marked.has(cell)
+                const isToday = cell === today
 
                 return (
                   <td key={cell}>
@@ -90,11 +90,14 @@ export function Calendar({
                       type="button"
                       className="calendar-day"
                       aria-pressed={date === cell}
+                      aria-current={isToday ? 'date' : undefined}
                       aria-label={`${formatDate(cell)}${hasEntry ? ', есть записи' : ''}`}
                       onClick={() => onSelect(cell)}
                     >
                       <time dateTime={cell}>{day}</time>
-                      {hasEntry && <span aria-hidden="true"> ·</span>}
+                      {(hasEntry || isToday) && (
+                        <span className={isToday ? 'calendar-today' : undefined} aria-hidden="true"> ·</span>
+                      )}
                     </button>
                   </td>
                 )

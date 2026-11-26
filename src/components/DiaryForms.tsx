@@ -1,28 +1,29 @@
 import { useState } from 'react'
-import { Button, NativeSelect, Textarea } from '@mantine/core'
+import { NativeSelect, Textarea } from '@mantine/core'
 import type { Measurement, Metric, Workout, Values } from '../domain'
 import { metrics } from '../domain'
 import { useDiary, useMutation, useLatestValues } from '../store'
-import { Confirm, Dialog, Form, Field, DayField, str, num, maybeNum, useIdForEntry } from './Forms'
-import { includesDate, formatDate } from '../dates'
+import { Dialog, Form, Field, DayField, str, num, maybeNum, useIdForEntry } from './Forms'
+import { includesDate } from '../dates'
 
 export function EntryEditor({
   kind,
   date,
   entry,
+  anchor,
   close,
   done,
 }: {
   kind: 'workout' | 'measurement'
   date: string
   entry?: Workout | Measurement
+  anchor: HTMLElement
   close: () => void
   done: (date: string) => void
 }) {
   const data = useDiary()
   const mutate = useMutation()
   const id = useIdForEntry(entry?.id)
-  const [confirm, setConfirm] = useState(false)
   const weight = kind === 'measurement'
   const measure = entry && 'values' in entry ? entry : undefined
   const workout = entry && 'dayId' in entry ? entry : undefined
@@ -30,36 +31,25 @@ export function EntryEditor({
   const [selected, setSelected] = useState(entry?.date ?? date)
   const hints = useLatestValues(selected, entry?.id)
   const period = data.periods.find((p) => includesDate(p, selected))
-  const days = [...data.days].sort(
-    (a, b) =>
-      Number(b.programId === period?.programId) - Number(a.programId === period?.programId) ||
-      a.programId.localeCompare(b.programId) ||
-      a.order - b.order,
+  const savedDay = workout?.date === selected ? workout.dayId : undefined
+  const days = data.days.filter(
+    (day) => day.programId === period?.programId || day.id === savedDay,
   )
-  const name = weight ? 'замер' : 'тренировку'
-  if (confirm)
-    return (
-      <Confirm
-        title={'Удалить ' + name + ' за ' + formatDate(entry!.date) + '?'}
-        close={() => setConfirm(false)}
-        action={async () => {
-          await mutate({ kind: 'delete', table: weight ? 'measurements' : 'workouts', id })
-          close()
-        }}
-      />
-    )
   return (
     <Dialog
       title={entry ? (weight ? 'Замер' : 'Тренировка') : weight ? 'Добавить замер' : 'Отметить тренировку'}
       close={close}
+      anchor={anchor}
     >
       <Form
-        extra={
-          entry && (
-            <Button color="red" variant="subtle" onClick={() => setConfirm(true)}>
-              Удалить…
-            </Button>
-          )
+        saveDisabled={!weight && !days.length}
+        remove={
+          entry
+            ? async () => {
+                await mutate({ kind: 'delete', table: weight ? 'measurements' : 'workouts', id })
+                close()
+              }
+            : undefined
         }
         submit={async (f) => {
           const date = str(f, 'date')
@@ -68,7 +58,7 @@ export function EntryEditor({
             for (const metric of Object.keys(metrics) as Metric[])
               if (str(f, metric)) values[metric] = num(f, metric)
             if (!Object.keys(values).length) throw new Error('Введите хотя бы один обхват.')
-            await mutate({ kind: 'measurement', entry: { id, date, values } })
+            await mutate({ kind: 'measurement', entry: { id, date, values, note: str(f, 'note') } })
           } else
             await mutate({
               kind: 'workout',
@@ -77,15 +67,13 @@ export function EntryEditor({
           done(date)
         }}
       >
-        <div onChange={(e) => setSelected((e.target as HTMLInputElement).value)}>
-          <DayField value={entry?.date ?? date} required />
-        </div>
+        <DayField value={entry?.date ?? date} onDateChange={setSelected} required />
         {weight ? (
           <>
             {!entry && (
               <div className="switcher" aria-label="Вид замера">
                 {[
-                  ['weight', 'Вес'],
+                  ['weight', 'Масса'],
                   ['girth', 'Обхваты'],
                 ].map(([val, label]) => (
                   <button key={val} type="button" aria-pressed={mode === val} onClick={() => setMode(val)}>
@@ -114,28 +102,31 @@ export function EntryEditor({
           </>
         ) : (
           <>
-            <NativeSelect
-              key={workout?.id ?? period?.programId ?? 'all'}
-              name="day"
-              label="День программы"
-              defaultValue={workout?.dayId}
-              required
-              data={days.map((d) => ({
-                value: d.id,
-                label: data.programs.find((p) => p.id === d.programId)?.name + ' · ' + d.name,
-              }))}
-            />
-            <Field name="rating" label="Самооценка, 1–10" value={workout?.rating} min={1} max={10} step={1} />
-            <Textarea
-              label="Заметка"
-              name="note"
-              maxLength={4000}
-              defaultValue={workout?.note}
-              autosize
-              minRows={2}
-            />
+            {days.length ? (
+              <NativeSelect
+                key={period?.programId + ':' + (savedDay ?? '')}
+                name="day"
+                label="День программы"
+                defaultValue={savedDay ?? ''}
+                required
+              >
+                <option value="" disabled>Выберите день</option>
+                {days.map((day) => <option key={day.id} value={day.id}>{day.name}</option>)}
+              </NativeSelect>
+            ) : (
+              <p className="muted" role="status">На эту дату программа не выбрана.</p>
+            )}
+            <Field name="rating" label="Оценка" value={workout?.rating} min={1} max={10} step={1} />
           </>
         )}
+        <Textarea
+          label="Заметка"
+          name="note"
+          maxLength={4000}
+          defaultValue={entry?.note}
+          autosize
+          minRows={2}
+        />
       </Form>
     </Dialog>
   )

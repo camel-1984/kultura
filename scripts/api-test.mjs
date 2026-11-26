@@ -41,21 +41,21 @@ await withStack(async ({ origin, setup, compose, env, project }) => {
   await call('register', { ...auth, token }, 403)
   assert.equal((await state()).profile, null)
   assert.equal((await state()).programs.length, 3)
-  const today = (await state()).today,
-    id = randomUUID
+  const id = randomUUID
   const profile = {
     name: 'Проверка',
     birth: '1995-04-15',
     height: 180,
     sex: 'male',
     zone: 'Europe/Moscow',
-    startedOn: null,
   }
   const onboard = { kind: 'onboard', profile, weight: 85, id: id() }
   const first = await save(onboard)
   await call('changes', first)
   await save(onboard, 409)
-  assert.equal((await state()).measurements.length, 1)
+  const initialized = await state()
+  const { today } = initialized
+  assert.equal(initialized.measurements.length, 1)
   const older = id(),
     newer = id()
   const past = '2001-01-01'
@@ -66,17 +66,22 @@ await withStack(async ({ origin, setup, compose, env, project }) => {
   await save({ kind: 'delete', table: 'measurements', id: newer })
   assert.deepEqual((await call('weight-history?to=' + past)).json, [{ date: past, weight: 80 }])
   await save({ kind: 'delete', table: 'measurements', id: older })
-  const record = { id: id(), date: today, values: { chest: 100, biceps: 36 } }
+  const record = { id: id(), date: today, note: 'Утренний замер', values: { shoulders: 115, chest: 100, biceps: 36 } }
   await save({ kind: 'measurement', entry: record })
   const latest = await state()
-  assert.equal(latest.measurements[1].values.biceps, 36)
-  await call('changes', { revision: 0, requestId: id(), change: { kind: 'profile', profile } }, 409)
+  const savedMeasurement = latest.measurements.find((entry) => entry.id === record.id)
+  assert.equal(savedMeasurement.values.biceps, 36)
+  assert.equal(savedMeasurement.note, record.note)
+  assert.equal(latest.latestWeight, 85)
+  assert.equal(latest.profile.diaryStartedOn, latest.today)
+  await save({ kind: 'profile', profile }, 400)
   const st = {
     id: id(),
     stage: 'maintenance',
     start: '2020-01-01',
     end: null,
-    targetDate: null,
+    targetDate: '2020-03-01',
+    weeklyRate: 0,
     weight: 80,
     fat: null,
     kcal: 2500,
@@ -84,38 +89,50 @@ await withStack(async ({ origin, setup, compose, env, project }) => {
     fatGrams: 75,
     carbs: 300,
   }
+  await save({ kind: 'stage', entry: { ...st, targetDate: null }, close: false }, 400)
+  await save({ kind: 'stage', entry: { ...st, weeklyRate: undefined }, close: false }, 400)
   await save({ kind: 'stage', entry: st, close: false })
-  const next = { ...st, id: id(), stage: 'gain', start: '2020-02-01' }
+  const next = { ...st, id: id(), stage: 'gain', start: '2020-02-01', weeklyRate: 0.3 }
   await save({ kind: 'stage', entry: next, close: false }, 409)
   await save({ kind: 'stage', entry: next, close: true })
   assert.equal((await state()).stages.find((s) => s.id === st.id).end, '2020-01-31')
+  const workout = { id: id(), date: today, dayId: 'pull', rating: 9, note: 'Тяга' }
+  await save({ kind: 'workout', entry: workout }, 400)
+  const programPeriodId = id()
   await save({
     kind: 'period',
-    entry: { id: id(), programId: 'ppl', start: '2020-01-01', end: null, days: 3, minutes: 80 },
+    entry: { id: programPeriodId, programId: 'ppl', start: '2020-01-01', end: null, days: 3, minutes: 80 },
     close: false,
   })
   const version = (await state()).versions[0]
-  const workout = { id: id(), date: today, dayId: 'pull', rating: 9, note: 'Тяга' }
+  await save({ kind: 'workout', entry: { ...workout, dayId: 'full-a' } }, 400)
   await save({ kind: 'workout', entry: workout })
   await save({ kind: 'plan', id: id(), programId: 'ppl', key: 'pull', text: 'Weighted Pull-Up - 15 кг' })
+  const editedVersion = (await state()).versions[0].id
+  const restoredVersion = id()
+  await save({ kind: 'version-restore', id: restoredVersion, programId: 'ppl', versionId: version.id })
+  assert.equal((await state()).versions[0].id, restoredVersion)
+  await save({ kind: 'version-delete', programId: 'ppl', versionId: restoredVersion })
+  assert.equal((await state()).versions[0].id, editedVersion)
   await save({ kind: 'workout', entry: { ...workout, rating: 10 } })
   assert.equal((await state()).workouts[0].versionId, version.id)
   await save({ kind: 'workout', entry: { ...workout, id: id() } })
   assert.notEqual((await state()).workouts.at(-1).versionId, version.id)
-  const habit = { id: id(), kind: 'supplement', name: 'Добавка', archived: false }
+  await save({ kind: 'version-delete', programId: 'ppl', versionId: version.id })
+  assert.equal((await state()).versions.some((entry) => entry.id === version.id), false)
+  await save({ kind: 'delete', table: 'periods', id: programPeriodId })
+  await save({ kind: 'workout', entry: { ...workout, note: 'Старую запись можно уточнить' } })
+  assert.equal((await state()).workouts[0].versionId, version.id)
+  const habit = { id: id(), kind: 'supplement', name: 'Добавка', archived: false, start: '2020-01-01', end: null }
+  await save({ kind: 'habit', entry: { ...habit, start: undefined } }, 400)
+  await save({ kind: 'habit', entry: { ...habit, end: '2019-12-31' } }, 400)
   await save({ kind: 'habit', entry: habit })
-  await save({ kind: 'recovery', entry: { date: today, sleep: 8, walk: 45, note: '', checks: [habit.id] } })
-  await save({ kind: 'record', entry: { id: id(), name: 'Leg Press', weight: 220, date: null } })
+  assert.equal((await state()).habits[0].end, null)
+  await save({ kind: 'recovery', entry: { date: today, sleep: 8, steps: 8500, note: '', checks: [habit.id] } })
+  await save({ kind: 'supplement-take', id: habit.id, date: today, taken: false })
+  await save({ kind: 'habit', entry: { ...habit, archived: true } })
+  await save({ kind: 'record', entry: { id: id(), name: 'Barbell Bench Press', weight: 100, date: null, reps: 2 } })
   await save({ kind: 'workout', entry: { ...workout, dayId: 'wrong' } }, 400)
-  const backup = (await call('backup')).json
-  assert(!JSON.stringify(backup).includes(auth.password))
-  await save({ kind: 'delete', table: 'measurements', id: record.id })
-  const invalid = structuredClone(backup)
-  invalid.data.recovery[0].checks = [id()]
-  await save({ kind: 'restore', backup: invalid }, 400)
-  assert.equal((await state()).measurements.length, 1)
-  for (let i = 0; i < 2; i++) await save({ kind: 'restore', backup })
-  assert.deepEqual((await call('backup')).json, backup)
   const second = (await call('login', auth)).cookie
   await call('logout', {})
   await call('state', undefined, 401)
@@ -128,7 +145,17 @@ await withStack(async ({ origin, setup, compose, env, project }) => {
     } catch {}
     await new Promise((r) => setTimeout(r, 200))
   }
-  assert.equal((await state()).workouts.length, 2)
+  const restarted = await state()
+  assert.equal(restarted.workouts.length, 2)
+  assert.equal(restarted.stages[0].weeklyRate, 0.3)
+  assert.equal(restarted.recovery[0].steps, 8500)
+  assert.deepEqual(restarted.recovery[0].checks, [habit.id])
+  assert.deepEqual(restarted.supplementOverrides, [{ date: restarted.today, habit: habit.id, taken: false }])
+  assert.equal(restarted.records[0].reps, 2)
+  assert.equal(restarted.measurements.find((m) => m.id === record.id).values.shoulders, 115)
+  assert.equal(restarted.habits[0].start, habit.start)
+  assert.equal(restarted.habits[0].end, restarted.today)
+  assert.equal(restarted.measurements.find((m) => m.id === record.id).note, record.note)
   const directory = mkdtempSync(join(tmpdir(), 'kultura-dump-'))
   try {
     const dump = join(directory, 'backup.dump')
@@ -188,7 +215,7 @@ await withStack(async ({ origin, setup, compose, env, project }) => {
       {
         requestId: id(),
         revision: baseRevision,
-        change: { kind: 'record', entry: { id: id(), name: 'Cable Row', weight: 40, date: today } },
+        change: { kind: 'record', entry: { id: id(), name: 'Barbell Back Squat', weight: 120, date: today, reps: 1 } },
       },
       200,
     )
@@ -204,6 +231,6 @@ await withStack(async ({ origin, setup, compose, env, project }) => {
     })
   await call('login', auth, 429)
   console.log(
-    'API: регистрация, доступ, повторы, периоды, версии, замеры, восстановление, JSON, pg_restore, сброс пароля, конкурентная запись, перезапуск и ограничение входа прошли проверку.',
+    'API: регистрация, доступ, повторы, периоды, версии, замеры, восстановление, pg_restore, сброс пароля, конкурентная запись, перезапуск и ограничение входа прошли проверку.',
   )
 })

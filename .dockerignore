@@ -7,3 +7,7 @@ docs
 test-results
 playwright-report
 *.dump
+
+dist-desktop
+release
+*.sqlite3*

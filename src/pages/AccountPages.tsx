@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { NativeSelect, PasswordInput, TextInput } from '@mantine/core'
-import { Form, Field, DayField, num, optional, str, useIdForEntry } from '../components/Forms'
-import { api, useDiary, useStore, useMutation } from '../store'
-import type { Profile } from '../domain'
+import { Form, Field, DayField, num, str, useIdForEntry } from '../components/Forms'
+import { api, isDesktop, useStore, useMutation } from '../store'
+import { zonedDate, type Profile } from '../domain'
 
 export function NotFoundPage() {
   return (
@@ -23,7 +23,7 @@ export function AuthPage({ register = false }: { register?: boolean }) {
   return (
     <section className="auth-card">
       <h1>{register ? 'Регистрация владельца' : 'Вход'}</h1>
-      {register && !token ? (
+      {register && !isDesktop && !token ? (
         <>
           <p>Откройте одноразовую ссылку первичной настройки.</p>
           <Link to="/login">Войти</Link>
@@ -35,7 +35,7 @@ export function AuthPage({ register = false }: { register?: boolean }) {
             await api(register ? 'register' : 'login', {
               username: str(f, 'username'),
               password: String(f.get('password')),
-              ...(register ? { token } : {}),
+              ...(register && !isDesktop ? { token } : {}),
             })
             await refresh()
           }}
@@ -65,56 +65,50 @@ export function AuthPage({ register = false }: { register?: boolean }) {
   )
 }
 export function ProfileForm() {
-  const { profile: p, today } = useDiary()
   const mutate = useMutation()
   const id = useIdForEntry()
   const navigate = useNavigate()
   const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone
-  const zones = [...new Set([p?.zone ?? localZone, localZone, 'UTC', ...Intl.supportedValuesOf('timeZone')])]
+  const today = zonedDate(localZone)
+  const zones = [...new Set([localZone, 'UTC', ...Intl.supportedValuesOf('timeZone')])]
   return (
     <section className="narrow">
-      <h1>{p ? 'Данные профиля' : 'Первый вход'}</h1>
+      <h1>Первый вход</h1>
       <Form
         submit={async (f) => {
-          const profile: Profile = {
+          const profile: Omit<Profile, 'diaryStartedOn'> = {
             name: str(f, 'name'),
             birth: str(f, 'birth'),
             height: num(f, 'height'),
             zone: str(f, 'zone'),
             sex: str(f, 'sex') as Profile['sex'],
-            startedOn: optional(f, 'startedOn'),
           }
-          await mutate(
-            p ? { kind: 'profile', profile } : { kind: 'onboard', profile, id, weight: num(f, 'weight') },
-          )
-          navigate(p ? '/profile' : '/', { replace: true })
+          await mutate({ kind: 'onboard', profile, id, weight: num(f, 'weight') })
+          navigate('/', { replace: true })
         }}
       >
         <TextInput
           label="Имя"
           name="name"
           autoComplete="given-name"
-          defaultValue={p?.name}
           maxLength={100}
           required
         />
         <div className="pair fields">
-          <DayField name="birth" label="Дата рождения" required value={p?.birth} max={today} />
-          <Field name="height" label="Рост, см" value={p?.height} max={300} required />
-          {!p && <Field name="weight" label="Вес, кг" required />}
+          <DayField name="birth" label="Дата рождения" required max={today} />
+          <Field name="height" label="Рост, см" max={300} required />
+          <Field name="weight" label="Масса, кг" required />
           <NativeSelect
             name="sex"
             label="Пол"
-            defaultValue={p?.sex}
             data={[
               { value: '', label: 'Не указан' },
               { value: 'male', label: 'Мужской' },
               { value: 'female', label: 'Женский' },
             ]}
           />
-          <DayField name="startedOn" label="Начало тренировок" value={p?.startedOn} max={today} />
         </div>
-        <NativeSelect label="Часовой пояс" name="zone" defaultValue={p?.zone ?? localZone} data={zones} />
+        <NativeSelect label="Часовой пояс" name="zone" defaultValue={localZone} data={zones} />
       </Form>
     </section>
   )

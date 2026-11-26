@@ -1,5 +1,6 @@
 import { Link, useSearchParams } from 'react-router-dom'
-import { NativeSelect, TextInput } from '@mantine/core'
+import { NativeSelect } from '@mantine/core'
+import { DayField } from '../components/Forms'
 import { metrics, type Metric } from '../domain'
 import { formatNumber, formatDate } from '../dates'
 import { useDiary, queryRange } from '../store'
@@ -21,8 +22,6 @@ export default function ProgressPage() {
   const last = series.at(-1)?.values[metric],
     first = series[0]?.values[metric]
   const unit = metric === 'weight' ? 'кг' : 'см'
-  const workouts = d.workouts.filter((w) => w.date >= from && w.date <= to).length
-  const days = (Date.parse(to) - Date.parse(from)) / 86400000 + 1
   return (
     <>
       <Link className="back" to={'/?date=' + to}>
@@ -36,14 +35,28 @@ export default function ProgressPage() {
           onChange={(e) => set('metric', e.target.value)}
           data={Object.entries(metrics).map(([value, label]) => ({ value, label }))}
         />
-        <TextInput
-          label="С"
-          type="date"
+        <DayField
+          key={'from:' + from}
+          name="from"
+          label="Начало"
           value={from}
           max={to}
-          onChange={(e) => set('from', e.target.value)}
+          required
+          onCommit={(date) => {
+            if (date !== from) set('from', date)
+          }}
         />
-        <TextInput label="По" type="date" value={to} min={from} onChange={(e) => set('to', e.target.value)} />
+        <DayField
+          key={'to:' + to}
+          name="to"
+          label="Конец"
+          value={to}
+          min={from}
+          required
+          onCommit={(date) => {
+            if (date !== to) set('to', date)
+          }}
+        />
       </div>
       <dl className="summary">
         <div>
@@ -58,20 +71,14 @@ export default function ProgressPage() {
               : (last! > first! ? '+' : '') + formatNumber(last! - first!) + ' ' + unit}
           </dd>
         </div>
-        <div>
-          <dt>Тренировки</dt>
-          <dd>
-            {workouts} · {formatNumber(Math.round(((workouts * 7) / days) * 10) / 10)} в неделю
-          </dd>
-        </div>
       </dl>
       <section>
-        <h2>История замеров</h2>
+        <h2 className="history-title">Замеры</h2>
         {!series.length && <p className="empty">За этот период замеров нет.</p>}
         <ul className="rows">
           {[...series].reverse().map((m) => (
             <li key={m.id}>
-              <Link to={'/?date=' + m.date}>{formatDate(m.date)}</Link>
+              <time dateTime={m.date}>{formatDate(m.date)}</time>
               <strong>
                 {formatNumber(m.values[metric]!)} {unit}
               </strong>
