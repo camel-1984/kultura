@@ -1,4 +1,4 @@
-import { memo, useMemo, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { memo, useMemo, useState, type CSSProperties } from 'react'
 import { useElementSize } from '@mantine/hooks'
 import { formatDate, parseDate } from '../dates'
 import { dayNumber, dayString } from '../../shared/calendar'
@@ -7,9 +7,7 @@ import { historyPeriods } from './historyPeriods'
 
 const weekdayLabels = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс']
 const shortDate = new Intl.DateTimeFormat('ru-RU', { day: '2-digit', month: '2-digit' })
-const dayLabel = new Intl.DateTimeFormat('ru-RU', {
-  weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
-})
+const dayLabel = new Intl.DateTimeFormat('ru-RU', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
 const monthLabel = new Intl.DateTimeFormat('ru-RU', { month: 'short' })
 
 function weekday(date: Date) {
@@ -25,63 +23,64 @@ function groupWeeks(dates: string[], leading: number, perStrip: number) {
     weeks.slice(index * perStrip, (index + 1) * perStrip))
 }
 
-export function NutritionCalendar() {
-  const { data, ready } = useStore()
+export function ActivityCalendar() {
+  const { data, ready, error } = useStore()
   const today = data!.today
   const [period, setPeriod] = useState(7)
   const [switched, setSwitched] = useState(false)
   const [selectedDate, setReading] = useState<string>()
   const reading = selectedDate ?? today
+  const titleId = 'nutrition-activity-title'
   return (
-    <section className="panel nutrition-calendar" aria-labelledby="nutrition-calendar-title">
+    <section className="panel nutrition-calendar" aria-labelledby={titleId}>
       <div className="nutrition-calendar-head">
         <div className="nutrition-calendar-heading">
-          <h2 id="nutrition-calendar-title">Календарь</h2>
+          <h2 id={titleId}>Активность</h2>
           <time className="nutrition-reading" dateTime={reading}>
-            {reading === today && 'Сегодня · '}{dayLabel.format(parseDate(reading))}
+            {dayLabel.format(parseDate(reading))}
+
           </time>
         </div>
-        <div className="history-periods" role="group" aria-label="Период календаря">
+        <div className="history-periods" role="group" aria-label="Период активности">
           {historyPeriods.map(([days, label]) => (
-            <button key={days} disabled={!ready} type="button" aria-pressed={period === days}
+            <button key={days} disabled={!ready} type="button" data-label={label} aria-pressed={period === days}
               onClick={() => {
                 if (days === period) return
                 setReading(undefined)
                 setSwitched(true)
                 setPeriod(days)
               }}>
-              {label}
+              <span>{label}</span>
             </button>
           ))}
         </div>
       </div>
-      <NutritionDays period={period} switched={switched} ready={ready} onRead={setReading} />
+      <ActivityDays period={period} switched={switched} ready={ready} loading={!ready && !error} onRead={setReading} />
     </section>
   )
 }
 
-const NutritionDays = memo(function NutritionDays({ period, switched, ready, onRead }: {
+const ActivityDays = memo(function ActivityDays({ period, switched, ready, loading, onRead }: {
   period: number
   switched: boolean
   ready: boolean
+  loading: boolean
   onRead: (date: string) => void
 }) {
   const { today, profile, nutritionDays } = useDiary()
   const mutate = useMutation(true)
   const { ref, width } = useElementSize()
-  const [focused, setFocused] = useState<string>()
   const [pending, setPending] = useState<{ date: string; completed: boolean }>()
   const [error, setError] = useState('')
   const registered = profile?.diaryStartedOn ?? today
-  const firstMark = nutritionDays[0] ?? today
-  const first = period ? shiftDate(today, 1 - period) : [firstMark, registered, today].sort()[0]
+  const first = period ? [shiftDate(today, 1 - period), registered].sort().at(-1)! : registered
   const dates = useMemo(() => {
     const start = dayNumber(first)
     return Array.from({ length: dayNumber(today) - start + 1 }, (_, index) => dayString(start + index))
   }, [first, today])
   const complete = useMemo(() => new Set(nutritionDays), [nutritionDays])
   const quarter = period === 90
-  const grouped = dates.length > 31 && !quarter
+  const grouped = period === 0 || period === 365
   const detailed = !grouped && !quarter && period !== 7
   const dateBelow = period === 7 || period === 30
   const compactQuarter = width > 0 && width < 720
@@ -93,7 +92,6 @@ const NutritionDays = memo(function NutritionDays({ period, switched, ready, onR
     () => grouped ? groupWeeks(dates, leading, perStrip) : [],
     [grouped, dates, leading, perStrip],
   )
-  const tabDate = focused && focused >= first && focused <= today ? focused : today
 
   async function mark(date: string) {
     if (!ready || pending) return
@@ -109,39 +107,17 @@ const NutritionDays = memo(function NutritionDays({ period, switched, ready, onR
     }
   }
 
-  function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
-    if (!(event.target instanceof HTMLButtonElement)) return
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
-    const index = dates.indexOf(event.target.dataset.date ?? '')
-    if (index < 0) return
-    const step = grouped ? 7 : 1
-    const row = (index + leading) % 7
-    const offsets: Record<string, number> = { ArrowLeft: -step, ArrowRight: step }
-    if (grouped && row > 0) offsets.ArrowUp = -1
-    if (grouped && row < 6) offsets.ArrowDown = 1
-    if (detailed || quarter) {
-      offsets.ArrowUp = -columns
-      offsets.ArrowDown = columns
-    }
-    const next = event.key === 'Home' ? 0
-      : event.key === 'End' ? dates.length - 1
-        : index + (offsets[event.key] ?? 0)
-    if (next === index || next < 0 || next >= dates.length) return
-    event.preventDefault()
-    event.currentTarget.querySelector<HTMLButtonElement>(`[data-date="${dates[next]}"]`)?.focus()
-  }
-
   function renderDay(date: string) {
     const completed = pending?.date === date ? pending.completed : complete.has(date)
     const parsed = parseDate(date)
     return (
       <button key={date} type="button" className="nutrition-day" data-date={date}
-        aria-label={dayLabel.format(parsed)} aria-pressed={ready ? completed : undefined} disabled={!ready}
-        aria-current={date === today ? 'date' : undefined} tabIndex={date === tabDate ? 0 : -1}
+        aria-label={formatDate(date)} aria-pressed={ready ? completed : undefined} disabled={!ready}
+        aria-current={date === today ? 'date' : undefined}
         onPointerEnter={() => onRead(date)}
-        onFocus={() => { onRead(date); setFocused(date) }} onClick={() => void mark(date)}>
+        onClick={() => void mark(date)}>
         {!grouped && !quarter && <span className="nutrition-weekday" aria-hidden="true">{weekdayLabels[weekday(parsed)]}</span>}
-        <span className="nutrition-mark" aria-hidden="true">{detailed && !dateBelow ? shortDate.format(parsed) : ''}</span>
+        <span className={loading ? 'nutrition-mark skeleton-block' : 'nutrition-mark'} aria-hidden="true">{detailed && !dateBelow ? shortDate.format(parsed) : ''}</span>
         {dateBelow && <time className="nutrition-short-date" dateTime={date} aria-hidden="true">{shortDate.format(parsed)}</time>}
       </button>
     )
@@ -149,15 +125,15 @@ const NutritionDays = memo(function NutritionDays({ period, switched, ready, onR
 
   return (
     <>
-      <div ref={ref} data-switched={switched || undefined} className="nutrition-calendar-chart" aria-busy={!ready} role="group" aria-label="Дни выполнения плана"
-        onKeyDown={moveFocus} onPointerLeave={() => onRead(tabDate)}>
+      <div ref={ref} data-switched={switched || undefined} className="nutrition-calendar-chart" aria-busy={loading} role="group" aria-label="Дни выполнения плана"
+        onPointerLeave={() => onRead(today)}>
         {quarter ? (
           <div key={period} className="nutrition-quarter" data-compact={compactQuarter}
             style={{ '--nutrition-columns': columns } as CSSProperties}>
-            {[0, 30, 60].map((start) => (
+            {[0, 30, 60].filter((start) => start < dates.length).map((start) => (
               <div className="nutrition-quarter-row" key={dates[start]}>
                 <span className="nutrition-quarter-range">
-                  {formatDate(dates[start], true)} – {formatDate(dates[start + 29], true)}
+                  {formatDate(dates[start], true)} – {formatDate(dates[Math.min(start + 29, dates.length - 1)], true)}
                 </span>
                 <div className="nutrition-quarter-days">{dates.slice(start, start + 30).map(renderDay)}</div>
               </div>
@@ -185,7 +161,7 @@ const NutritionDays = memo(function NutritionDays({ period, switched, ready, onR
             ))}
           </div>
         ) : (
-          <div key={period} className="nutrition-days" data-detailed={detailed}
+          <div key={period} className="nutrition-days" data-week={period === 7 || undefined} data-detailed={detailed}
             style={{ '--nutrition-columns': columns } as CSSProperties}>{dates.map(renderDay)}</div>
         )}
       </div>

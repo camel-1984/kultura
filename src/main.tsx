@@ -11,6 +11,7 @@ import '@mantine/core/styles/ActionIcon.css'
 import '@mantine/core/styles/CloseButton.css'
 import '@mantine/core/styles/ModalBase.css'
 import '@mantine/core/styles/Input.css'
+import '@mantine/core/styles/Popover.css'
 import '@mantine/core/styles/Combobox.css'
 import '@mantine/core/styles/InlineInput.css'
 import '@mantine/core/styles/Checkbox.css'
@@ -19,10 +20,7 @@ import '@mantine/core/styles/CheckboxIndicator.css'
 import '@mantine/core/styles/Button.css'
 import '@mantine/core/styles/Modal.css'
 import '@mantine/core/styles/PasswordInput.css'
-import '@mantine/core/styles/Skeleton.css'
 import '@fontsource-variable/golos-text'
-import '@fontsource-variable/roboto-condensed'
-import '@fontsource/ibm-plex-mono/latin-400.css'
 import './styles.css'
 import { MantineProvider } from '@mantine/core'
 import { StrictMode } from 'react'
@@ -37,6 +35,8 @@ if (root) {
     <StrictMode>
       <MantineProvider
         theme={{
+          respectReducedMotion: true,
+          focusRing: 'never',
           fontFamily: "'Golos Text Variable', sans-serif",
           primaryColor: 'iron',
           primaryShade: 7,

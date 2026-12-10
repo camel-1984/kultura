@@ -1,4 +1,4 @@
-import type { Period } from './domain'
+import { zonedDate, type Period } from './domain'
 
 const dateFormatter = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium' })
 const shortDateFormatter = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' })
@@ -20,19 +20,16 @@ export function isDate(value: string) {
 }
 
 export function formatInputDate(value: string) {
-  const [year, month, day] = value.split('-')
-  const shortYear = Number(year) >= 1950 && Number(year) <= 2049 ? year.slice(2) : year
-  return [day, month, shortYear].join('/')
+  return value.split('-').reverse().join('.')
 }
 
 export function maskInputDate(value: string) {
   const digits = value.replace(/\D/g, '').slice(0, 8)
-  return [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4)].filter(Boolean).join('/')
+  return [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4)].filter(Boolean).join('.')
 }
 
 export function parseInputDate(value: string) {
-  const parts = /^(\d{2})\/(\d{2})\/(\d{2}|\d{4})$/.exec(value.trim())
-    ?? /^(\d{2})(\d{2})(\d{2}|\d{4})$/.exec(value.trim())
+  const parts = /^(\d{2})[./]?(\d{2})[./]?(\d{2}|\d{4})$/.exec(value.trim())
   if (!parts) return ''
   const [, day, month, year] = parts
   const fullYear = year.length === 4 ? year : (Number(year) < 50 ? '20' : '19') + year
@@ -44,10 +41,25 @@ export function formatDate(value: string, short = false) {
   return (short ? shortDateFormatter : dateFormatter).format(parseDate(value))
 }
 
+function formatTime(date: Date, timeZone: string) {
+  return new Intl.DateTimeFormat('ru-RU', {
+    hour: '2-digit', minute: '2-digit', timeZone,
+  }).format(date)
+}
+
+export function formatTimestamp(value: string, timeZone: string) {
+  const date = new Date(value)
+  return formatDate(zonedDate(timeZone, date)) + ' · ' + formatTime(date, timeZone)
+}
+
+export function formatNoteDate(date: string, createdAt: string | null, timeZone: string) {
+  return formatDate(date) + (createdAt ? ' · ' + formatTime(new Date(createdAt), timeZone) : '')
+}
+
 export function formatNumber(value: number) {
   return numberFormatter.format(value)
 }
 
 export function includesDate(period: Period, date: string) {
-  return period.start <= date && (!period.end || date <= period.end)
+  return period.start <= date && (!period.end || date < period.end || (!period.endExclusive && date === period.end))
 }

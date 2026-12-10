@@ -66,7 +66,7 @@ await withStack(async ({ origin, setup, compose, env, project }) => {
   await save({ kind: 'delete', table: 'measurements', id: newer })
   assert.deepEqual((await call('weight-history?to=' + past)).json, [{ date: past, weight: 80 }])
   await save({ kind: 'delete', table: 'measurements', id: older })
-  const record = { id: id(), date: today, note: 'Утренний замер', values: { shoulders: 115, chest: 100, biceps: 36 } }
+  const record = { id: id(), date: today, note: 'Утренний замер', values: { chest: 100, biceps: 36 } }
   await save({ kind: 'measurement', entry: record })
   const latest = await state()
   const savedMeasurement = latest.measurements.find((entry) => entry.id === record.id)
@@ -96,7 +96,7 @@ await withStack(async ({ origin, setup, compose, env, project }) => {
   await save({ kind: 'stage', entry: next, close: false }, 409)
   await save({ kind: 'stage', entry: next, close: true })
   assert.equal((await state()).stages.find((s) => s.id === st.id).end, '2020-01-31')
-  const workout = { id: id(), date: today, dayId: 'pull', rating: 9, note: 'Тяга' }
+  const workout = { id: id(), date: today, dayId: 'pull', rating: 3, note: 'Тяга' }
   await save({ kind: 'workout', entry: workout }, 400)
   const programPeriodId = id()
   await save({
@@ -108,18 +108,26 @@ await withStack(async ({ origin, setup, compose, env, project }) => {
   await save({ kind: 'workout', entry: { ...workout, dayId: 'full-a' } }, 400)
   await save({ kind: 'workout', entry: workout })
   await save({ kind: 'plan', id: id(), programId: 'ppl', key: 'pull', text: 'Weighted Pull-Up - 15 кг' })
-  const editedVersion = (await state()).versions[0].id
-  const restoredVersion = id()
-  await save({ kind: 'version-restore', id: restoredVersion, programId: 'ppl', versionId: version.id })
-  assert.equal((await state()).versions[0].id, restoredVersion)
-  await save({ kind: 'version-delete', programId: 'ppl', versionId: restoredVersion })
-  assert.equal((await state()).versions[0].id, editedVersion)
-  await save({ kind: 'workout', entry: { ...workout, rating: 10 } })
+  const editedVersion = (await state()).versions[0]
+  const restore = await save({ kind: 'version-restore', programId: 'ppl', versionId: version.id })
+  await call('changes', restore)
+  const restoredVersions = (await state()).versions
+  assert.deepEqual(restoredVersions.map(({ id, number }) => [id, number]), [[version.id, 1], [editedVersion.id, 2]])
+  assert.equal(restoredVersions[0].activeOn, today)
+  assert.equal(restoredVersions[0].createdAt, version.createdAt)
+  assert.ok(restoredVersions[0].activatedAt > version.activatedAt)
+  const workoutAfterRestore = { ...workout, id: id() }
+  await save({ kind: 'workout', entry: workoutAfterRestore })
+  assert.equal((await state()).workouts.find((entry) => entry.id === workoutAfterRestore.id).versionId, version.id)
+  await save({ kind: 'version-restore', programId: 'ppl', versionId: editedVersion.id })
+  assert.equal((await state()).versions[0].id, editedVersion.id)
+  await save({ kind: 'workout', entry: { ...workout, rating: 5 } }, 400)
+  await save({ kind: 'workout', entry: { ...workout, rating: 4 } })
   assert.equal((await state()).workouts[0].versionId, version.id)
   await save({ kind: 'workout', entry: { ...workout, id: id() } })
   assert.notEqual((await state()).workouts.at(-1).versionId, version.id)
   await save({ kind: 'version-delete', programId: 'ppl', versionId: version.id })
-  assert.equal((await state()).versions.some((entry) => entry.id === version.id), false)
+  assert.deepEqual((await state()).versions.map(({ id, number }) => [id, number]), [[editedVersion.id, 2]])
   await save({ kind: 'delete', table: 'periods', id: programPeriodId })
   await save({ kind: 'workout', entry: { ...workout, note: 'Старую запись можно уточнить' } })
   assert.equal((await state()).workouts[0].versionId, version.id)
@@ -152,7 +160,7 @@ await withStack(async ({ origin, setup, compose, env, project }) => {
   assert.deepEqual(restarted.recovery[0].checks, [habit.id])
   assert.deepEqual(restarted.supplementOverrides, [{ date: restarted.today, habit: habit.id, taken: false }])
   assert.equal(restarted.records[0].reps, 2)
-  assert.equal(restarted.measurements.find((m) => m.id === record.id).values.shoulders, 115)
+  assert.equal(restarted.measurements.find((m) => m.id === record.id).values.chest, 100)
   assert.equal(restarted.habits[0].start, habit.start)
   assert.equal(restarted.habits[0].end, restarted.today)
   assert.equal(restarted.measurements.find((m) => m.id === record.id).note, record.note)

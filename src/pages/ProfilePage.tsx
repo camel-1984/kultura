@@ -1,11 +1,15 @@
+import { EditButton } from '../components/EditButton'
+import { Picker } from '../components/Picker'
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Chronology } from '../components/Chronology'
-import { Button, NativeSelect } from '@mantine/core'
+import { Button } from '@mantine/core'
 import { recordExercises, type PersonalRecord } from '../domain'
 import { formatDate, formatNumber } from '../dates'
 import { useDiary, useMutation, useStore } from '../store'
 import { Dialog, Form, Field, DayField, str, num, optional, useIdForEntry } from '../components/Forms'
 function RecordEditor({ record, anchor, close }: { record?: PersonalRecord; anchor: HTMLElement; close: () => void }) {
+  const { today, profile } = useDiary()
   const id = useIdForEntry(record?.id),
     mutate = useMutation()
   return (
@@ -29,16 +33,14 @@ function RecordEditor({ record, anchor, close }: { record?: PersonalRecord; anch
             : undefined
         }
       >
-        <NativeSelect name="name" label="Упражнение" required
-          defaultValue={recordExercises.some((exercise) => exercise === record?.name) ? record?.name : ''}>
-          <option value="" disabled>Выберите упражнение</option>
-          {recordExercises.map((exercise) => <option key={exercise}>{exercise}</option>)}
-        </NativeSelect>
+        <Picker name="name" label="Упражнение" required
+          defaultValue={recordExercises.some((exercise) => exercise === record?.name) ? record?.name : null}
+          data={[...recordExercises]} />
         <div className="fields pair">
           <Field name="weight" label="Масса, кг" value={record?.weight} required />
           <Field name="reps" label="Повторения" value={record?.reps} min={1} max={1000} step={1} required />
         </div>
-        <DayField label="Дата рекорда" value={record?.date} />
+        <DayField label="Дата рекорда" value={record?.date} min={profile?.diaryStartedOn ?? undefined} max={today} />
       </Form>
     </Dialog>
   )
@@ -58,8 +60,8 @@ export default function ProfilePage() {
       <div className="page-top">
         <h1>Профиль</h1>
         <div className="actions">
-          <Button variant="default" onClick={(e) => setEdit({ anchor: e.currentTarget })}>
-            Добавить рекорд
+          <Button component={Link} to="/profile/notes" variant="default" className="profile-notes">
+            Заметки
           </Button>
           <Button variant="default" onClick={() => void logout().catch((e) => setError(e.message))}>
             Выйти
@@ -89,7 +91,12 @@ export default function ProfilePage() {
         </dl>
       </section>
       <section>
-        <h2 className="history-title">История рекордов</h2>
+        <div className="page-top">
+          <h2 className="history-title">История рекордов</h2>
+          <Button variant="default" onClick={(e) => setEdit({ anchor: e.currentTarget })}>
+            Добавить рекорд
+          </Button>
+        </div>
         {!d.records.length && <p className="empty">Рекордов пока нет.</p>}
         <ul className="rows">
           {d.records.map((r) => (
@@ -99,9 +106,7 @@ export default function ProfilePage() {
                 {r.reps !== null && <> <span className="record-times">×</span> {r.reps}</>}
                 {r.date && ' · ' + formatDate(r.date)}
               </div>
-              <button className="text-action" onClick={(e) => setEdit({ record: r, anchor: e.currentTarget })}>
-                Изменить
-              </button>
+              <EditButton onClick={(e) => setEdit({ record: r, anchor: e.currentTarget })} />
             </li>
           ))}
         </ul>

@@ -1,4 +1,5 @@
-import { NativeSelect, TextInput } from '@mantine/core'
+import { Picker } from './Picker'
+import { TextInput } from '@mantine/core'
 import { dateValue, formatDate, parseDate } from '../dates'
 
 const monthFormatter = new Intl.DateTimeFormat('ru-RU', { month: 'long' })
@@ -14,15 +15,22 @@ const weekdays = Array.from({ length: 7 }, (_, index) =>
 export function Calendar({
   date,
   today,
+  min,
   marked,
   onSelect,
 }: {
   date: string
   today: string
+  min?: string
   marked: Set<string>
   onSelect: (value: string) => void
 }) {
-  const active = parseDate(date)
+  const active = parseDate(min && date < min ? min : date)
+  const earliest = min ? parseDate(min) : undefined
+  const selectMonth = (year: number, month: number) => {
+    const next = dateValue(new Date(year, month, 1))
+    onSelect(min && next < min ? min : next)
+  }
   const year = active.getFullYear()
   const month = active.getMonth()
   const start = new Date(year, month, 1)
@@ -36,12 +44,12 @@ export function Calendar({
       <div className="calendar-toolbar">
         <h2 id="calendar-heading">Календарь</h2>
         <div className="actions calendar-controls">
-          <NativeSelect
+          <Picker
             name="month"
             label="Месяц"
-            data={months}
+            data={months.filter(({ value }) => year !== earliest?.getFullYear() || Number(value) >= earliest.getMonth())}
             value={String(month)}
-            onChange={(event) => onSelect(dateValue(new Date(year, Number(event.currentTarget.value), 1)))}
+            onChange={(value) => { if (value !== null) selectMonth(year, Number(value)) }}
           />
           <TextInput
             key={year}
@@ -49,18 +57,16 @@ export function Calendar({
             label="Год"
             type="number"
             inputMode="numeric"
-            min={1000}
+            min={earliest?.getFullYear() ?? 1000}
             max={9999}
             w="6rem"
             defaultValue={year}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') event.currentTarget.blur()
-            }}
+            onChange={(event) => event.currentTarget.removeAttribute('aria-invalid')}
             onBlur={(event) => {
-              const value = event.currentTarget.valueAsNumber
-              if (Number.isInteger(value) && value >= 1000 && value <= 9999 && value !== year)
-                onSelect(dateValue(new Date(value, month, 1)))
-              else event.currentTarget.value = String(year)
+              const input = event.currentTarget
+              const value = input.valueAsNumber
+              if (!Number.isInteger(value) || value < (earliest?.getFullYear() ?? 1000) || value > 9999) input.setAttribute('aria-invalid', 'true')
+              else if (value !== year) selectMonth(value, month)
             }}
           />
         </div>
@@ -81,6 +87,7 @@ export function Calendar({
               {row.map((day) => {
                 if (day < 1 || day > last) return <td key={day} />
                 const cell = dateValue(new Date(year, month, day))
+                if (min && cell < min) return <td key={cell} />
                 const hasEntry = marked.has(cell)
                 const isToday = cell === today
 

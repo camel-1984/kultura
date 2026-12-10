@@ -1,10 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import { dayNumber, dayString, utcDay } from '../../shared/calendar'
 import { formatDate, parseDate } from '../dates'
-import type { ChronologySlice } from '../domain'
-import { api } from '../store'
-
-const blockSize = 180
+import { useStore } from '../store'
+import { chronologyBlockSize } from '../chronologyCache'
 export { dayNumber, dayString }
 
 export type ChronologyScale = 'day' | 'week' | 'month'
@@ -26,7 +24,6 @@ export function scaleStart(scale: ChronologyScale, index: number) {
 const weekday = new Intl.DateTimeFormat('ru-RU', { weekday: 'short' })
 const monthName = new Intl.DateTimeFormat('ru-RU', { month: 'short' })
 const shortNumber = new Intl.DateTimeFormat('ru-RU', { day: '2-digit', month: '2-digit' })
-export const fullDate = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'full' })
 
 export function scaleLabel(scale: ChronologyScale, date: string): [string, string] {
   const value = parseDate(date)
@@ -35,70 +32,33 @@ export function scaleLabel(scale: ChronologyScale, date: string): [string, strin
   return [date.slice(8), date.endsWith('-01') ? monthName.format(value) : weekday.format(value)]
 }
 
-function byDate<T extends { date: string }>(values: T[]) {
-  const days = new Map<string, T[]>()
-  for (const entry of values) {
-    const entries = days.get(entry.date)
-    if (entries) entries.push(entry)
-    else days.set(entry.date, [entry])
-  }
-  return days
-}
-
-function indexSlice(slice: ChronologySlice) {
-  return {
-    workouts: byDate(slice.workouts),
-    measurements: byDate(slice.measurements),
-    recovery: new Map(slice.recovery.map((item) => [item.date, item])),
-    overrides: byDate(slice.supplementOverrides),
-    complete: new Set(slice.nutritionDays),
-    insights: slice.insights,
-  }
-}
-
-export function useChronology(from: number, to: number, revision: number, targetDay: number | null) {
-  const [sections, setSections] = useState(new Map<string, ReturnType<typeof indexSlice> | Error>())
-  const pending = useRef(new Set<string>())
-  const first = Math.floor(from / blockSize)
-  const last = Math.floor(to / blockSize)
-  const target = targetDay === null ? first : Math.floor(targetDay / blockSize)
+export function useChronology(from: number, to: number, revision: number, targetDay: number) {
+  const { chronology } = useStore()
+  const sections = useSyncExternalStore(chronology.subscribe, chronology.getSnapshot)
+  const first = Math.floor(from / chronologyBlockSize)
+  const last = Math.floor(to / chronologyBlockSize)
+  const target = Math.floor(targetDay / chronologyBlockSize)
 
   useEffect(() => {
     const blocks = Array.from({ length: last - first + 1 }, (_, index) => first + index)
-    if (target < first || target > last) blocks.unshift(target)
-    for (const block of blocks) {
-      const key = revision + ':' + block
-      if (sections.has(key) || pending.current.has(key)) continue
-      pending.current.add(key)
-      const from = dayString(block * blockSize)
-      const to = dayString((block + 1) * blockSize - 1)
-      const store = (entry: ReturnType<typeof indexSlice> | Error) => {
-        pending.current.delete(key)
-        setSections((current) => new Map([...current, [key, entry] as const].slice(-18)))
-      }
-      void api<ChronologySlice>('chronology?' + new URLSearchParams({ from, to }))
-        .then(indexSlice)
-        .then(store, store)
-    }
-  }, [first, last, revision, sections, target])
+    chronology.load([target, ...blocks.filter((block) => block !== target)], revision)
+  }, [chronology, first, last, revision, sections, target])
 
   return useMemo(() => ({
-    get(date: string) {
-      const block = sections.get(revision + ':' + Math.floor(dayNumber(date) / blockSize))
+    get(day: number) {
+      const block = sections.get(Math.floor(day / chronologyBlockSize))
       if (!block || block instanceof Error) return block
       return {
-        workouts: block.workouts.get(date) ?? [],
-        measurements: block.measurements.get(date) ?? [],
-        recovery: block.recovery.get(date),
-        overrides: block.overrides.get(date) ?? [],
-        complete: block.complete.has(date),
-        insights: block.insights[date],
+        workouts: block.workouts.get(day) ?? [],
+        measurements: block.measurements.get(day) ?? [],
+        recovery: block.recovery.get(day),
+        overrides: block.overrides.get(day) ?? [],
+        complete: block.complete.has(day),
+        insights: block.insights.get(day),
       }
     },
-    retry() {
-      setSections((current) => new Map([...current].filter(([, value]) => !(value instanceof Error))))
-    },
-  }), [revision, sections])
+    retry: chronology.retry,
+  }), [chronology, sections])
 }
 
 export type ChronologyDay = Exclude<ReturnType<ReturnType<typeof useChronology>['get']>, Error | undefined>

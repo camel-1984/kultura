@@ -1,7 +1,7 @@
 import { useState, type PointerEvent } from 'react'
 import { useElementSize } from '@mantine/hooks'
 import { formatNumber } from '../dates'
-import { chartFrame, chartKeyIndex, smoothLine, valueScale } from './chartGeometry'
+import { chartFrame, smoothLine, valueScale } from './chartGeometry'
 
 export type RecoveryPoint = { key: string; label: string; description: string; value: number | null }
 
@@ -19,12 +19,12 @@ export function RecoveryGraph({ label, points, unit, daily }: {
   const active = recorded[activeIndex]
   if (!active) return <div className="panel recovery-graph"><h3>{label}</h3><p className="empty">Нет записей</p></div>
 
-  const left = unit === 'шт' ? 62 : 39
+  const left = unit === 'шт.' ? 62 : 39
   const right = Math.max(left + 1, width - 16)
   const { top, bottom, height } = chartFrame
   const column = (right - left) / (daily ? Math.max(1, points.length - 1) : points.length)
   const x = (index: number) => left + column * (index + (daily ? 0 : 0.5))
-  const { y, ticks } = valueScale(recorded.map((p) => p.value), unit === 'ч' ? 0.5 : 500, !daily)
+  const { y, ticks } = valueScale(recorded.map((p) => p.value), unit === 'ч.' ? 0.5 : 500, !daily)
   const dateLabels = points.flatMap((p, index) => {
     const last = points.length - 1
     const interval = width < 440 ? 7 : width < 820 ? 5 : 3
@@ -47,19 +47,13 @@ export function RecoveryGraph({ label, points, unit, daily }: {
     <div className="panel recovery-graph">
       <h3>{label}</h3>
       <p className="muted recovery-reading">{active.description} · <strong>{formatNumber(active.value)} {unit}</strong></p>
-      <div ref={ref} className="recovery-plot">
+      <div ref={ref} className="recovery-plot" style={{ blockSize: height }}>
         {width > 0 && (
           <svg className="series-svg" width="100%" height={height} viewBox={`0 0 ${width} ${height}`}
-            role={daily ? 'slider' : 'group'} aria-label={label} tabIndex={daily ? 0 : undefined}
+            role={daily ? 'slider' : 'group'} aria-label={label}
             aria-valuemin={daily ? 1 : undefined} aria-valuemax={daily ? recorded.length : undefined}
             aria-valuenow={daily ? activeIndex + 1 : undefined} aria-valuetext={daily ? describe(active) : undefined}
-            onPointerDown={daily ? pick : undefined} onPointerMove={daily ? pick : undefined}
-            onKeyDown={daily ? (event) => {
-              const next = chartKeyIndex(event.key, activeIndex, recorded.length)
-              if (next === undefined) return
-              event.preventDefault()
-              setChosen(recorded[next].key)
-            } : undefined}>
+            onPointerDown={daily ? pick : undefined} onPointerMove={daily ? pick : undefined}>
             <g aria-hidden="true">
               {ticks.map((value) => (
                 <g key={value}>
@@ -88,18 +82,8 @@ export function RecoveryGraph({ label, points, unit, daily }: {
               const barWidth = Math.min(38, Math.max(2, column - 5))
               const barHeight = Math.max(2, bottom - y(p.value))
               return (
-                <g key={p.key} className="recovery-bar" role="button" tabIndex={0}
-                  aria-pressed={p.key === active.key} aria-label={describe(p)} onClick={() => setChosen(p.key)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') setChosen(p.key)
-                    if (event.key === ' ') event.preventDefault()
-                  }}
-                  onKeyUp={(event) => {
-                    if (event.key !== ' ') return
-                    event.preventDefault()
-                    setChosen(p.key)
-                  }}>
-                  <title>{describe(p)}</title>
+                <g key={p.key} className="recovery-bar" role="button"
+                  aria-pressed={p.key === active.key} aria-label={describe(p)} onClick={() => setChosen(p.key)}>
                   <rect className="recovery-bar-target" x={x(p.index) - column / 2} y={top} width={column} height={bottom - top} />
                   <rect className="recovery-bar-fill" x={x(p.index) - barWidth / 2} y={bottom - barHeight}
                     width={barWidth} height={barHeight} rx={2} />

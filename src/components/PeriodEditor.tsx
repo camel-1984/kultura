@@ -1,30 +1,37 @@
+import { Picker } from './Picker'
 import { useState } from 'react'
-import { Checkbox, NativeSelect } from '@mantine/core'
+import { Checkbox, TextInput } from '@mantine/core'
 import { useDiary, useMutation } from '../store'
-import { Dialog, Form, Field, DayField, str, num, optional, maybeNum, useIdForEntry } from './Forms'
+import { Dialog, Form, Field, DayField, str, num, optional, maybeNum, InvalidFields, useIdForEntry } from './Forms'
 import { includesDate } from '../dates'
 import { stageLabels, type NutritionStage, type ProgramPeriod, type Stage } from '../domain'
 
+import { parseTrainingRange } from '../../shared/training-frequency'
+
 type PeriodEditorProps = {
-  kind: 'stage' | 'period'
   choice: string
-  entry?: NutritionStage | ProgramPeriod
   anchor: HTMLElement
   close: () => void
-}
-export function PeriodEditor({ kind, choice, entry, anchor, close }: PeriodEditorProps) {
+} & (
+  | { kind: 'stage'; entry?: NutritionStage }
+  | { kind: 'period'; entry?: ProgramPeriod; draft?: { edits: Record<string, string>; clear: () => void } }
+)
+export function PeriodEditor(props: PeriodEditorProps) {
+  const { kind, choice, entry, anchor, close } = props
+  const draft = props.kind === 'period' ? props.draft : undefined
   const d = useDiary(),
     mutate = useMutation(),
     id = useIdForEntry(entry?.id)
   const [selected, setSelected] = useState(choice)
-  const [start, setStart] = useState(entry?.start ?? d.today)
+  const hasHistory = (kind === 'stage' ? d.stages : d.periods).length > 0
+  const initialStart = entry?.start ?? (hasHistory ? d.today : d.profile?.diaryStartedOn ?? d.today)
+  const [start, setStart] = useState(initialStart)
   const stage = kind === 'stage'
   const s = entry && 'stage' in entry ? entry : undefined,
     p = entry && 'programId' in entry ? entry : undefined
-  const active = (stage ? d.stages : d.periods).find(
+  const active = stage && d.stages.find(
     (e) => e.id !== id && !e.end && e.start < start && includesDate(e, start),
   )
-  const label = stage ? 'этап' : 'период'
   return (
     <Dialog title={stage ? 'Этап питания' : 'Период программы'} close={close} anchor={anchor}>
       <Form
@@ -39,9 +46,9 @@ export function PeriodEditor({ kind, choice, entry, anchor, close }: PeriodEdito
         submit={async (f) => {
           const dates = { id, start: str(f, 'start'), end: optional(f, 'end') },
             endPrevious = f.get('close') === 'on'
-          if (dates.end && dates.end < dates.start) throw new Error('Дата окончания раньше начала периода.')
+          if (dates.end && dates.end < dates.start) throw new InvalidFields(['end'])
           if (stage && str(f, 'targetDate') < dates.start)
-            throw new Error('Желаемая дата должна быть не раньше начала этапа.')
+            throw new InvalidFields(['targetDate'])
           if (stage)
             await mutate({
               kind: 'stage',
@@ -59,44 +66,51 @@ export function PeriodEditor({ kind, choice, entry, anchor, close }: PeriodEdito
                 carbs: num(f, 'carbs'),
               },
             })
-          else
+          else {
+            const days = parseTrainingRange(str(f, 'days'), 7)
+            const minutes = parseTrainingRange(str(f, 'minutes'), 1440)
+            if (!days || !minutes) throw new InvalidFields([...(days ? [] : ['days']), ...(minutes ? [] : ['minutes'])])
             await mutate({
               kind: 'period',
-              close: endPrevious,
-              entry: { ...dates, programId: selected, days: num(f, 'days'), minutes: num(f, 'minutes') },
+              entry: { ...dates, programId: selected, days, minutes },
+              edits: draft?.edits,
             })
+            draft?.clear()
+          }
           close()
         }}
       >
-        <NativeSelect
+        <Picker
           label={stage ? 'Этап' : 'Программа'}
           value={selected}
-          onChange={(e) => setSelected(e.currentTarget.value)}
+          disabled={Boolean(draft)}
+          onChange={(value) => { if (value) setSelected(value) }}
           data={
             stage
               ? d.options.map((value) => ({ value, label: stageLabels[value] }))
-              : d.programs.map((p) => ({ value: p.id, label: p.name }))
+              : d.programs.filter((p) => !p.hidden || p.id === selected).map((p) => ({ value: p.id, label: p.name }))
           }
         />
         <div className="fields pair">
           <DayField
             name="start"
             label="Дата начала"
-            value={entry?.start ?? d.today}
+            value={initialStart}
+            min={d.profile?.diaryStartedOn ?? undefined}
             onDateChange={setStart}
             required
           />
-          <DayField name="end" label="Дата окончания" value={entry?.end} />
+          <DayField name="end" label="Дата окончания" value={entry?.end} min={start} />
         </div>
         {active && (
-          <Checkbox key={active.id} name="close" label={'Завершить предыдущий ' + label + ' накануне'} />
+          <Checkbox key={active.id} name="close" label="Завершить предыдущий этап накануне" />
         )}
         {stage ? (
           <>
             <div className="fields pair">
               <Field name="weight" label="Целевая масса, кг" value={s?.weight} required />
               <Field name="fat" label="Целевой жир, %" min={1} max={100} value={s?.fat} />
-              <DayField name="targetDate" label="Желаемая дата" value={s?.targetDate} required />
+              <DayField name="targetDate" label="Желаемая дата" value={s?.targetDate} min={start} required />
               <Field
                 name="weeklyRate"
                 label="Темп изменения, кг/нед."
@@ -104,7 +118,6 @@ export function PeriodEditor({ kind, choice, entry, anchor, close }: PeriodEdito
                 min={-20}
                 max={20}
                 step={0.01}
-                placeholder="0,3"
                 required
               />
             </div>
@@ -133,16 +146,8 @@ export function PeriodEditor({ kind, choice, entry, anchor, close }: PeriodEdito
           </>
         ) : (
           <div className="fields pair">
-            <Field name="days" label="Дней в неделю" min={1} max={7} step={1} value={p?.days} required />
-            <Field
-              name="minutes"
-              label="Длительность, мин"
-              min={1}
-              max={1440}
-              step={1}
-              value={p?.minutes}
-              required
-            />
+            <TextInput name="days" label="Дней в неделю" maxLength={16} defaultValue={p?.days} required />
+            <TextInput name="minutes" label="Длительность, мин." maxLength={16} defaultValue={p?.minutes} required />
           </div>
         )}
       </Form>

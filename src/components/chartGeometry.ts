@@ -27,10 +27,3 @@ export function smoothLine(points: { x: number; y: number }[]) {
     return `C ${middle} ${previous.y} ${middle} ${point.y} ${point.x} ${point.y}`
   }).join(' ')
 }
-
-export function chartKeyIndex(key: string, current: number, length: number) {
-  if (key === 'Home') return 0
-  if (key === 'End') return length - 1
-  if (key === 'ArrowLeft' || key === 'ArrowDown') return Math.max(0, current - 1)
-  if (key === 'ArrowRight' || key === 'ArrowUp') return Math.min(length - 1, current + 1)
-}

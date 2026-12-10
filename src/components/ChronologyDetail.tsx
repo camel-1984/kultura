@@ -13,7 +13,7 @@ function NoData({ children }: { children: ReactNode }) {
 
 function sleepLabel(value: number) {
   const minutes = Math.round(value * 60)
-  return Math.floor(minutes / 60) + ' ч' + (minutes % 60 ? ' ' + minutes % 60 + ' мин' : '')
+  return Math.floor(minutes / 60) + ' ч.' + (minutes % 60 ? ' ' + minutes % 60 + ' мин.' : '')
 }
 
 export const ChronologyDetail = memo(function ChronologyDetail({ day, date, diary, week }: {
@@ -39,13 +39,13 @@ export const ChronologyDetail = memo(function ChronologyDetail({ day, date, diar
         {day.workouts.length ? day.workouts.map((workout) => (
           <div key={workout.id}>
             <strong>{diary.days.find((item) => item.id === workout.dayId)?.name ?? 'Тренировка'}</strong>
-            {workout.rating !== null && <span className="chronology-secondary"> · {workout.rating}/10</span>}
+            {workout.rating !== null && <span className="chronology-secondary"> · {workout.rating}/4</span>}
             {workout.note && <p className="chronology-note">{workout.note}</p>}
           </div>
         )) : <NoData>Тренировок нет</NoData>}
         {program && period && <div className="chronology-program-note">
           <strong>{program.name}</strong>
-          <p className="chronology-secondary">{period.days} трен. в неделю · {period.minutes} мин</p>
+          <p className="chronology-secondary">{period.days} дн./нед. · {period.minutes} мин.</p>
         </div>}
       </Detail>
       <Detail title="Замеры">
@@ -55,7 +55,7 @@ export const ChronologyDetail = memo(function ChronologyDetail({ day, date, diar
               {(Object.keys(metrics) as Metric[]).map((metric) => {
                 const value = measurement.values[metric]
                 return value === undefined ? null : <div key={metric}><dt>{metrics[metric]}</dt>
-                  <dd>{formatNumber(value)} {metric === 'weight' ? 'кг' : 'см'}</dd></div>
+                  <dd>{formatNumber(value) + (metric === 'weight' ? '\u00a0кг' : '\u00a0см')}</dd></div>
               })}
             </dl>
             {measurement.note && <p className="chronology-note">{measurement.note}</p>}
@@ -83,7 +83,9 @@ export const ChronologyDetail = memo(function ChronologyDetail({ day, date, diar
           const override = day.overrides.find((entry) => entry.habit === habit.id)
           const status = override ? (override.taken ? 'Принято' : 'Пропущено') :
             recovery?.checks.includes(habit.id) ? 'Принято' : ''
-          return <li key={habit.id}><strong>{habit.name}</strong>{status && <span>{status}</span>}</li>
+          const quantity = override?.taken && override.dose !== null && override.unit
+            ? ` · ${formatNumber(override.dose)} ${override.unit === 'g' ? 'г' : 'шт.'}` : ''
+          return <li key={habit.id}><strong>{habit.name}{quantity}</strong>{status && <span>{status}</span>}</li>
         })}</ul> : <NoData>Добавок нет</NoData>}
       </Detail>
       <Detail title="За 7 дней">

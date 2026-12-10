@@ -12,12 +12,13 @@ export class Problem extends Error {
   constructor(
     public statusCode: number,
     message: string,
+    public fields?: string[],
   ) {
     super(message)
   }
 }
-export function assert(ok: unknown, status: number, message: string): asserts ok {
-  if (!ok) throw new Problem(status, message)
+export function assert(ok: unknown, status: number, message: string, fields?: string[]): asserts ok {
+  if (!ok) throw new Problem(status, message, fields)
 }
 function columns(object: Record<string, unknown>) {
   return sql.join(

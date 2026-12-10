@@ -1,7 +1,11 @@
-export type Program = { id: string; name: string }
-export type ProgramDay = { id: string; programId: string; name: string; order: number; plan: string }
-export type Period = { start: string; end: string | null }
-export type ProgramPeriod = Period & { id: string; programId: string; days: number; minutes: number }
+export const SHORT_NOTE_MAX_LENGTH = 45
+export const PRIVATE_NOTE_MAX_LENGTH = 20000
+export type PrivateNote = { id: string; date: string; note: string; createdAt: string | null }
+
+export type Program = { id: string; name: string; hidden: boolean }
+export type ProgramDay = { id: string; programId: string; name: string; order: number; plan: string; hidden: boolean }
+export type Period = { start: string; end: string | null; endExclusive?: boolean }
+export type ProgramPeriod = Period & { id: string; programId: string; days: string; minutes: string }
 export type Stage = 'gain' | 'cut' | 'maintenance'
 export const stageLabels = { gain: 'Bulk', maintenance: 'Maintenance', cut: 'Cut' }
 export type NutritionStage = Period & {
@@ -18,18 +22,18 @@ export type NutritionStage = Period & {
 }
 export const metrics = {
   weight: 'Масса',
-  shoulders: 'Плечи',
   chest: 'Грудь',
   biceps: 'Бицепс',
   forearm: 'Предплечье',
   waist: 'Талия',
-  hips: 'Бёдра',
+  hips: 'Ягодицы',
   thigh: 'Бедро',
   calf: 'Голень',
 } as const
 export type Metric = keyof typeof metrics
 export type Values = Partial<Record<Metric, number>>
 export type WeightPoint = { date: string; weight: number }
+export type RatingPoint = { id: string; date: string; rating: number }
 export type Measurement = { id: string; date: string; createdAt: string; values: Values; note: string }
 export type Workout = {
   id: string
@@ -43,12 +47,19 @@ export type Workout = {
 export type Version = {
   id: string
   programId: string
+  number: number
   date: string
   createdAt: string
+  activeOn: string
+  activatedAt: string
+  notes: string
   days: Record<string, string>
 }
 export type Habit = {
   id: string
+  dose: number | null
+  unit: 'g' | 'pcs'
+  autoMark: boolean
   kind: 'habit' | 'supplement'
   name: string
   archived: boolean
@@ -72,9 +83,10 @@ export type Profile = {
 }
 export const recordExercises = ['Barbell Bench Press', 'Barbell Back Squat', 'Conventional Barbell Deadlift'] as const
 export type PersonalRecord = { id: string; name: string; weight: number; date: string | null; reps: number | null }
-type SupplementOverride = { date: string; habit: string; taken: boolean }
+export type SupplementDose = { dose: number | null; unit: Habit['unit'] }
+type SupplementOverride = { date: string; habit: string; taken: boolean; dose: number | null; unit: Habit['unit'] | null }
 
-export function supplementCovers(habit: Habit, date: string) {
+export function supplementCovers(habit: Pick<Habit, 'start' | 'end' | 'archived'>, date: string) {
   return (!habit.start || habit.start <= date) && (habit.end ? date <= habit.end : !habit.archived)
 }
 export function supplementArchived(habit: Habit, today: string) {
@@ -101,7 +113,9 @@ export type ChronologySlice = Pick<Diary, 'workouts' | 'measurements' | 'recover
   nutritionDays: string[]
   insights: Partial<Record<string, ChronologyInsights>>
 }
+export type DiaryNote = PrivateNote & { marked: boolean }
 export type State = Diary & {
+  notes?: DiaryNote[]
   chronologyStart?: string
   revision: number
   latestWeight: number | null
@@ -109,6 +123,7 @@ export type State = Diary & {
   days: ProgramDay[]
   options: Stage[]
   today: string
+  trainingNames: Record<string, string[]>
   stageWeights: Record<string, { first: number; last: number }>
   nutritionDays: string[]
 }

@@ -3,13 +3,15 @@ import { Button } from '@mantine/core'
 import { formatDate, isDate, parseDate } from '../dates'
 import { useDiary } from '../store'
 import { DayField } from './Forms'
+import { LoadingRegion, SkeletonBlock } from './Skeleton'
 import { ChronologyDetail } from './ChronologyDetail'
 import { ChronologyPlot, type TimelineSlot } from './ChronologyPlot'
-import { dayNumber, dayString, fullDate, periodLabel, scaleIndex, scaleLabel, scaleStart, useChronology,
+import { dayNumber, dayString, periodLabel, scaleIndex, scaleLabel, scaleStart, useChronology,
   type ChronologyDay, type ChronologyScale } from './chronologyData'
 import { useChronologyMotion } from './useChronologyMotion'
 import './chronology.css'
 
+const fullDate = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'full' })
 const scales = { day: 'Дни', week: 'Недели', month: 'Месяцы' } satisfies Record<ChronologyScale, string>
 const scaleList = Object.keys(scales) as ChronologyScale[]
 const hasEntry = (day: ChronologyDay) => day.workouts.length > 0 || day.measurements.length > 0 ||
@@ -17,13 +19,10 @@ const hasEntry = (day: ChronologyDay) => day.workouts.length > 0 || day.measurem
 
 export function Chronology() {
   const diary = useDiary()
-  const start = dayNumber(diary.chronologyStart ?? diary.today)
+  const start = dayNumber(diary.profile?.diaryStartedOn ?? diary.today)
   const end = dayNumber(diary.today)
   const [scale, setScale] = useState<ChronologyScale>('day')
   const [dateField, setDateField] = useState(false)
-  const jump = useRef<HTMLFormElement>(null)
-  const jumpButton = useRef<HTMLButtonElement>(null)
-  const returnJumpFocus = useRef(false)
   const summary = useRef<HTMLDivElement>(null)
   const summaryContent = useRef<HTMLDivElement>(null)
   const { rail, width, date, index, visibleIndex, firstIndex, lastIndex, step, targetDay, go, move, advance } =
@@ -39,7 +38,7 @@ export function Chronology() {
     Math.max(start, scaleStart(scale, fromIndex)),
     Math.min(end, scaleStart(scale, toIndex + 1) - 1),
     diary.revision,
-    targetDay,
+    targetDay ?? date,
   )
 
   useLayoutEffect(() => {
@@ -52,22 +51,6 @@ export function Chronology() {
     return () => observer.disconnect()
   }, [])
 
-  useLayoutEffect(() => {
-    if (dateField) {
-      const input = jump.current?.querySelector<HTMLInputElement>('input:not([type=hidden])')
-      input?.focus({ preventScroll: true })
-      input?.select()
-    } else if (returnJumpFocus.current) {
-      jumpButton.current?.focus({ preventScroll: true })
-      returnJumpFocus.current = false
-    }
-  }, [dateField])
-
-  function closeJump() {
-    returnJumpFocus.current = true
-    setDateField(false)
-  }
-
   const changeDates = useMemo(() => new Set(
     [...diary.periods, ...diary.stages].map(({ start }) => start),
   ), [diary.periods, diary.stages])
@@ -79,12 +62,11 @@ export function Chronology() {
       const item: TimelineSlot = { index: slot, label, caption, workouts: 0, nutrition: 0, other: false }
       const final = Math.min(end, scaleStart(scale, slot + 1) - 1)
       for (let day = Math.max(start, beginning); day <= final; day++) {
-        const key = dayString(day)
-        const daily = slice.get(key)
+        const daily = slice.get(day)
         const loaded = daily && !(daily instanceof Error) ? daily : undefined
         if (!loaded) continue
         for (const measurement of loaded.measurements) {
-          if (measurement.values.weight !== undefined) item.mass = { date: key, value: measurement.values.weight }
+          if (measurement.values.weight !== undefined) item.mass = { value: measurement.values.weight }
         }
         item.workouts += loaded.workouts.length
         item.nutrition += Number(loaded.complete)
@@ -99,22 +81,22 @@ export function Chronology() {
   const recordedDates: string[] = []
   for (let day = Math.max(start, scaleStart(scale, index)); day <= Math.min(end, scaleStart(scale, index + 1) - 1); day++) {
     const key = dayString(day)
-    const entry = slice.get(key)
+    const entry = slice.get(day)
     if (changeDates.has(key) || (entry && !(entry instanceof Error) && hasEntry(entry))) recordedDates.push(key)
   }
 
   const title = fullDate.format(parseDate(dateValue))
   const { selected, week } = useMemo(() => {
-    const selected = slice.get(dateValue)
+    const selected = slice.get(date)
     const week = { workouts: 0, nutrition: 0 }
     for (let day = Math.max(date - 6, start); day <= date; day++) {
-      const entry = slice.get(dayString(day))
+      const entry = slice.get(day)
       if (!entry || entry instanceof Error) return { selected, week: undefined }
       week.workouts += entry.workouts.length
       week.nutrition += Number(entry.complete)
     }
     return { selected, week }
-  }, [date, dateValue, slice, start])
+  }, [date, slice, start])
   const controlIndex = targetDay === null ? visibleIndex : scaleIndex(scale, targetDay)
   const before = scale === 'day' ? 'Предыдущий день' : scale === 'week' ? 'Предыдущая неделя' : 'Предыдущий месяц'
   const after = scale === 'day' ? 'Следующий день' : scale === 'week' ? 'Следующая неделя' : 'Следующий месяц'
@@ -141,17 +123,6 @@ export function Chronology() {
           aria-valuemax={end}
           aria-valuenow={date}
           aria-valuetext={title}
-          tabIndex={0}
-          onKeyDown={(event) => {
-            if (event.key === 'Home') go(start)
-            else if (event.key === 'End') go(end)
-            else if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') advance(-1)
-            else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') advance(1)
-            else if (event.key === 'PageUp') advance(-6)
-            else if (event.key === 'PageDown') advance(6)
-            else return
-            event.preventDefault()
-          }}
           onClick={(event) => {
             const tick = (event.target as Element).closest<HTMLElement>('[data-slot]')
             if (tick) move(Number(tick.dataset.slot))
@@ -159,7 +130,7 @@ export function Chronology() {
         >
           <div className="chronology-track" style={{ '--travel': (lastIndex - firstIndex) * step + 'px' } as CSSProperties}>
             <ChronologyPlot {...{ slots, scale, step }} programs={diary.periods} stages={diary.stages} lastDay={end}
-              offset={anchor + (fromIndex - firstIndex - 0.5) * step} selected={index} />
+              offset={anchor + (fromIndex - firstIndex - 0.5) * step} selected={index} moving={targetDay !== null} />
             {slots.map((slot) => <span key={slot.index} className="chronology-tick"
               data-slot={slot.index} data-date={dayString(scaleStart(scale, slot.index))} data-selected={slot.index === index}
               style={{ left: anchor + (slot.index - firstIndex) * step, width: step }} aria-hidden="true">
@@ -183,23 +154,22 @@ export function Chronology() {
         </div>
         <div className="chronology-nav">
           <div className="chronology-date-control">
-            {dateField ? <form className="chronology-jump" ref={jump}
+            {dateField ? <form className="chronology-jump"
               onSubmit={(event) => {
                 event.preventDefault()
                 const next = String(new FormData(event.currentTarget).get('date') ?? '')
                 if (!isDate(next)) return
                 go(dayNumber(next))
-                closeJump()
-              }}
-              onKeyDown={(event) => { if (event.key === 'Escape') closeJump() }}>
+                setDateField(false)
+              }}>
               <DayField label="Перейти к дате" value={dateValue} min={dayString(start)} max={diary.today} required />
               <Button type="submit" variant="default" size="compact-sm" aria-label="Открыть дату">→</Button>
               <Button type="button" variant="default" size="compact-sm" aria-label="Закрыть выбор даты"
-                onClick={closeJump}>×</Button>
-            </form> : <Button ref={jumpButton} variant="default" size="compact-sm"
+                onClick={() => setDateField(false)}>×</Button>
+            </form> : <Button variant="default" size="compact-sm"
               onClick={() => setDateField(true)}>К дате</Button>}
           </div>
-          <Button variant="default" size="compact-sm" disabled={(targetDay ?? date) === end} onClick={() => go(end)}>Сегодня</Button>
+          <Button variant="default" size="compact-sm" disabled={(targetDay ?? date) === end} onClick={() => go(end)}>{formatDate(diary.today, true)}</Button>
           <div className="chronology-arrows">
             <Button variant="default" size="compact-sm" aria-label={before} disabled={controlIndex === firstIndex}
               onClick={() => advance(-1)}>←</Button>
@@ -221,10 +191,16 @@ export function Chronology() {
           {selected && !(selected instanceof Error)
             ? <ChronologyDetail key={dateValue} day={selected} date={dateValue} diary={diary}
                 week={week} />
-            : <div className="chronology-loading" role={selected ? undefined : 'status'}
-                aria-label={selected ? undefined : 'Загрузка записей'}>
-                {Array.from({ length: 8 }, (_, index) => <span key={index} />)}
-              </div>}
+            : !selected && (
+              <LoadingRegion label="Загрузка записей" className="chronology-loading">
+                {Array.from({ length: 8 }, (_, index) => (
+                  <div key={index} className="chronology-detail skeleton-stack">
+                    <SkeletonBlock height={13} width="62%" />
+                    <SkeletonBlock height={12} width="84%" />
+                  </div>
+                ))}
+              </LoadingRegion>
+            )}
         </div>
       </div>
     </section>

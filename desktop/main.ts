@@ -73,13 +73,14 @@ async function start() {
   localSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] },
     (_details, reply) => reply({ cancel: true }))
   const api = createLocalApi(db)
+  app.on('browser-window-created', (_event, window) => window.on('closed', api.lockPrivateNotes))
   localSession.protocol.handle(scheme, async (request) => {
     const url = new URL(request.url)
     if (!isLocalUrl(url)) return new Response(null, { status: 404 })
     if (url.pathname.startsWith('/api/')) {
       const origin = (request as Request & { initiatorOrigin?: string }).initiatorOrigin
       if (origin !== appOrigin) return new Response(null, { status: 403 })
-      return api(request, url)
+      return api.route(request, url)
     }
     if (request.method !== 'GET') return new Response(null, { status: 405 })
     const file = appAssets.test(url.pathname) ? url.pathname.slice(1) : 'index.html'
@@ -98,7 +99,7 @@ async function start() {
     { label: 'Культура', submenu: [
       { label: 'О Культуре', role: 'about' },
       { type: 'separator' },
-      { label: 'Завершить Культуру', role: 'quit' },
+      { label: 'Завершить Культуру', role: 'quit', registerAccelerator: false },
     ] },
     { label: 'Правка', submenu: [
       { label: 'Отменить', role: 'undo' }, { label: 'Повторить', role: 'redo' },
@@ -107,8 +108,8 @@ async function start() {
       { label: 'Вставить', role: 'paste' }, { label: 'Выделить всё', role: 'selectAll' },
     ] },
     { label: 'Окно', submenu: [
-      { label: 'Закрыть окно', role: 'close' }, { label: 'Свернуть', role: 'minimize' },
-      { label: 'Полноэкранный режим', role: 'togglefullscreen' },
+      { label: 'Закрыть окно', role: 'close', registerAccelerator: false }, { label: 'Свернуть', role: 'minimize', registerAccelerator: false },
+      { label: 'Полноэкранный режим', role: 'togglefullscreen', registerAccelerator: false },
     ] },
   ]))
   app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) openWindow(localSession) })

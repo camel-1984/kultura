@@ -1,6 +1,7 @@
 import { sql, type SQL } from 'drizzle-orm'
 import { rows, first, type Connection } from './data.js'
 import { dayNumber, dayString } from '../shared/calendar.js'
+import { normalizePlan } from '../shared/programText.js'
 import { chronologyInsights, chronologyWindow } from './chronology.js'
 import {
   supplementArchived,
@@ -16,7 +17,7 @@ import {
   type Version,
 } from '../shared/model.js'
 
-type StateRange = { from: string; to: string; program?: string; version?: string; nutrition?: boolean; chronology?: boolean }
+type StateRange = { from: string; to: string; program?: string; version?: string; nutrition?: boolean; training?: boolean; chronology?: boolean; notes?: boolean }
 type DailyRange = Pick<StateRange, 'from' | 'to'>
 type StoredVersion = Omit<Version, 'days'> & { days: Version['days'] | string | null }
 
@@ -38,7 +39,7 @@ async function dailyEntries(cx: Connection, owner: string, range: DailyRange, {
     SELECT id FROM (
       SELECT m.id, row_number() OVER (PARTITION BY v.metric ORDER BY m.date DESC,m."createdAt" DESC,m.id DESC) AS position
       FROM measurements m JOIN measurement_values v ON (m.owner,m.id)=(v.owner,v.series)
-      WHERE m.owner=${owner} AND m.date<${range.from}
+      WHERE m.owner=${owner} AND m.date<${range.from} AND v.metric<>'shoulders'
     ) previous WHERE position=1
   ))` : sampleRange
   const [workouts, readings, recovery, checks, supplementOverrides] = await Promise.all([
@@ -48,14 +49,14 @@ async function dailyEntries(cx: Connection, owner: string, range: DailyRange, {
         ORDER BY date DESC,"createdAt" DESC,id DESC LIMIT 1))` : timeRange),
     rows<Omit<Diary['measurements'][number], 'values'> & { metric: Metric | null; value: number | null }>(
       cx, sql`SELECT t.id,CAST(t.date AS text) date,t."createdAt",t.note,v.metric,v.value
-        FROM measurements t LEFT JOIN measurement_values v ON (v.owner,v.series)=(t.owner,t.id)
-        WHERE t.owner=${owner} AND ${measurementRange} ${byTime}`),
+        FROM measurements t JOIN measurement_values v ON (v.owner,v.series)=(t.owner,t.id)
+        WHERE t.owner=${owner} AND v.metric<>'shoulders' AND ${measurementRange} ${byTime}`),
     table<Omit<Diary['recovery'][number], 'checks'>>('recovery_entries',
       sql`CAST(date AS text) date,sleep,steps,note`, sql`ORDER BY t.date`, sampleRange),
     rows<{ date: string; habit: string }>(cx, sql`SELECT CAST(date AS text) date,habit FROM recovery_checks t
       WHERE owner=${owner} AND ${timeRange} ORDER BY habit`),
-    table<{ date: string; habit: string; taken: number }>('recovery_supplement_overrides',
-      sql`CAST(date AS text) date,habit,taken`, sql`ORDER BY t.date,t.habit`, timeRange),
+    table<Omit<Diary['supplementOverrides'][number], 'taken'> & { taken: number }>('recovery_supplement_overrides',
+      sql`CAST(date AS text) date,habit,taken,dose,unit`, sql`ORDER BY t.date,t.habit`, timeRange),
   ])
   const measurements = new Map<string, Measurement>()
   for (const { id, date, createdAt, note, metric, value } of readings) {
@@ -103,7 +104,8 @@ async function chronologyStart(cx: Connection, owner: string, today: string) {
     SELECT CAST(min(first_date) AS text) AS date FROM (
       SELECT min("diaryStartedOn") AS first_date FROM profiles WHERE owner=${owner}
       UNION ALL SELECT min(date) FROM workouts WHERE owner=${owner}
-      UNION ALL SELECT min(date) FROM measurements WHERE owner=${owner}
+      UNION ALL SELECT min(date) FROM measurements m WHERE m.owner=${owner}
+        AND EXISTS (SELECT 1 FROM measurement_values v WHERE (v.owner,v.series)=(m.owner,m.id) AND v.metric<>'shoulders')
       UNION ALL SELECT min(date) FROM recovery_entries WHERE owner=${owner}
       UNION ALL SELECT min(date) FROM recovery_supplement_overrides WHERE owner=${owner}
       UNION ALL SELECT min(date) FROM nutrition_days WHERE owner=${owner}
@@ -112,6 +114,19 @@ async function chronologyStart(cx: Connection, owner: string, today: string) {
       UNION ALL SELECT min(start) FROM recovery_habits WHERE owner=${owner} AND kind='supplement'
     ) dates WHERE first_date<=${today}`)
   return row?.date ?? today
+}
+
+async function readNotes(cx: Connection, owner: string) {
+  const notes = await rows<NonNullable<State['notes']>[number]>(cx, sql`
+    SELECT 'workout:' || id AS id,CAST(date AS text) date,note,"noteCreatedAt" AS "createdAt","noteMarked" AS marked FROM workouts WHERE owner=${owner} AND date >= (SELECT "diaryStartedOn" FROM profiles WHERE owner=${owner}) AND note<>''
+    UNION ALL
+    SELECT 'measurement:' || id,CAST(date AS text),note,"noteCreatedAt","noteMarked" FROM measurements m
+      WHERE m.owner=${owner} AND date >= (SELECT "diaryStartedOn" FROM profiles WHERE owner=${owner}) AND note<>''
+        AND EXISTS (SELECT 1 FROM measurement_values v WHERE (v.owner,v.series)=(m.owner,m.id) AND v.metric<>'shoulders')
+    UNION ALL
+    SELECT 'recovery:' || CAST(date AS text),CAST(date AS text),note,"noteCreatedAt","noteMarked" FROM recovery_entries WHERE owner=${owner} AND date >= (SELECT "diaryStartedOn" FROM profiles WHERE owner=${owner}) AND note<>''
+    ORDER BY date DESC,"createdAt" DESC NULLS LAST,id`)
+  return notes.filter(({ note }) => note.trim()).map((note) => ({ ...note, marked: Boolean(note.marked) }))
 }
 
 async function readDiary(cx: Connection, owner: string, range: StateRange): Promise<Diary> {
@@ -124,25 +139,38 @@ async function readDiary(cx: Connection, owner: string, range: StateRange): Prom
       sql`id,stage,CAST(start AS text) start,CAST("end" AS text) "end",weight,fat,CAST("targetDate" AS text) "targetDate","weeklyRate",kcal,protein,"fatGrams",carbs`,
       sql`ORDER BY t.start DESC`),
     table<Diary['periods'][number]>('program_periods',
-      sql`id,"programId",CAST(start AS text) start,CAST("end" AS text) "end",days,minutes`, sql`ORDER BY t.start DESC`),
+      sql`id,"programId",CAST(start AS text) start,CAST("end" AS text) "end","endExclusive",days,minutes`,
+      sql`ORDER BY t.start DESC,t."endExclusive" ASC,t.id`),
     range.program ? rows<StoredVersion>(cx, sql`
-      SELECT id,"programId",CAST(date AS text) date,"createdAt",
+      WITH last_activation AS (
+        SELECT "versionId",date,"activatedAt",position,
+          row_number() OVER (PARTITION BY "versionId" ORDER BY position DESC) AS rank
+        FROM program_activations WHERE owner=${owner} AND "programId"=${range.program}
+      )
+      SELECT id,"programId",number,CAST(date AS text) date,"createdAt","activeOn","activatedAt",
+        CASE WHEN id=selected THEN overview ELSE '' END notes,
         CASE WHEN id=selected THEN days ELSE NULL END days
       FROM (
-        SELECT v.*, coalesce(${range.version ?? null},first_value(id) OVER(ORDER BY "createdAt" DESC,id DESC)) selected
-        FROM program_versions v WHERE owner=${owner} AND "programId"=${range.program} AND hidden=0
-      ) history ORDER BY "createdAt" DESC,id DESC`) : [],
-    table<Omit<Diary['habits'][number], 'archived'> & { archived: boolean | number }>(
-      'recovery_habits', sql`id,name,kind,archived,CAST(start AS text) start,CAST("end" AS text) "end"`, sql`ORDER BY t.name,t.id`),
+        SELECT v.*,CAST(a.date AS text) "activeOn",a."activatedAt",a.position,
+          coalesce(${range.version ?? null},first_value(v.id) OVER (ORDER BY a.position DESC)) selected
+        FROM last_activation a
+        JOIN program_versions v ON v.owner=${owner} AND v."programId"=${range.program} AND v.id=a."versionId"
+        WHERE a.rank=1 AND v.hidden=0
+      ) history ORDER BY position DESC`) : [],
+    table<Omit<Diary['habits'][number], 'archived' | 'autoMark'> & { archived: boolean | number; autoMark: number }>(
+      'recovery_habits', sql`id,name,kind,archived,dose,unit,"autoMark",CAST(start AS text) start,CAST("end" AS text) "end"`, sql`ORDER BY t.name,t.id`),
     dailyEntries(cx, owner, range, { carry: true }),
   ])
   return {
     profile: profile ?? null,
     records,
     stages,
-    periods,
-    versions: history.map((v) => ({ ...v, days: typeof v.days === 'string' ? JSON.parse(v.days) : (v.days ?? {}) })),
-    habits: habits.map((h) => ({ ...h, archived: Boolean(h.archived) })),
+    periods: periods.map((period) => ({ ...period, endExclusive: Boolean(period.endExclusive) })),
+    versions: history.map((v) => {
+      const days: Version['days'] = typeof v.days === 'string' ? JSON.parse(v.days) : (v.days ?? {})
+      return { ...v, days: Object.fromEntries(Object.entries(days).map(([id, plan]) => [id, normalizePlan(plan)])) }
+    }),
+    habits: habits.map((h) => ({ ...h, archived: Boolean(h.archived), autoMark: Boolean(h.autoMark) })),
     ...entries,
   }
 }
@@ -152,12 +180,12 @@ export async function state(cx: Connection, owner: string, range?: StateRange): 
     sql`SELECT u.revision,coalesce(p.zone,'UTC') zone FROM users u LEFT JOIN profiles p ON p.owner=u.id WHERE u.id=${owner}`)
   const today = zonedDate(account.zone)
   const month = today.slice(0, 7)
-  const [diary, programs, days, options, weights, latest, nutrition, firstDay] = await Promise.all([
+  const [diary, programs, days, options, weights, latest, nutrition, training, firstDay, notes] = await Promise.all([
     readDiary(cx, owner, range ?? {
       from: month + '-01',
       to: new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).toISOString().slice(0, 10),
     }),
-    rows<Program>(cx, sql`SELECT * FROM program_templates ORDER BY CASE id WHEN 'ppl' THEN 1 WHEN 'full-body' THEN 2 ELSE 3 END`),
+    rows<Program>(cx, sql`SELECT id,name,hidden FROM program_templates ORDER BY CASE id WHEN 'ppl' THEN 1 WHEN 'full-body' THEN 2 ELSE 3 END`),
     rows<ProgramDay>(cx, sql`SELECT * FROM program_template_days ORDER BY "order",id`),
     rows<{ id: Stage }>(cx, sql`SELECT id FROM stage_types ORDER BY CASE id WHEN 'gain' THEN 1 WHEN 'maintenance' THEN 2 ELSE 3 END`),
     rows<{ id: string; first: number; last: number }>(cx, sql`
@@ -175,8 +203,17 @@ export async function state(cx: Connection, owner: string, range?: StateRange): 
       WHERE m.owner=${owner} AND m.date<=${today} AND v.metric='weight'
       ORDER BY m.date DESC,m."createdAt" DESC,m.id DESC LIMIT 1`),
     range?.nutrition ? nutritionDays(cx, owner, sql`date<=${today}`) : [],
+    range?.training ? rows<{ date: string; name: string }>(cx,
+      sql`SELECT CAST(w.date AS text) date,d.name FROM workouts w JOIN program_template_days d ON d.id=w."dayId"
+        WHERE w.owner=${owner} AND w.date<=${today} ORDER BY w.date,w."createdAt",w.id`) : [],
     range?.chronology ? chronologyStart(cx, owner, today) : undefined,
+    range?.notes ? readNotes(cx, owner) : undefined,
   ])
+  const trainingNames: State['trainingNames'] = {}
+  for (const { date, name } of training) {
+    const names = trainingNames[date] ??= []
+    if (!names.includes(name)) names.push(name)
+  }
   return {
     ...diary,
     habits: diary.habits.map((habit) => habit.kind === 'supplement'
@@ -184,11 +221,13 @@ export async function state(cx: Connection, owner: string, range?: StateRange): 
     revision: account.revision,
     latestWeight: latest?.value ?? null,
     today,
-    programs,
-    days,
+    programs: programs.map((program) => ({ ...program, hidden: Boolean(program.hidden) })),
+    days: days.map((day) => ({ ...day, hidden: Boolean(day.hidden), plan: normalizePlan(day.plan) })),
     options: options.map((x) => x.id),
     stageWeights: Object.fromEntries(weights.map((w) => [w.id, { first: w.first, last: w.last }])),
     nutritionDays: nutrition.map(({ date }) => date),
+    trainingNames,
     ...(firstDay ? { chronologyStart: firstDay } : {}),
+    ...(notes ? { notes } : {}),
   }
 }

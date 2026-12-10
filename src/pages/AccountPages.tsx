@@ -1,6 +1,7 @@
+import { Picker } from '../components/Picker'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { NativeSelect, PasswordInput, TextInput } from '@mantine/core'
+import { PasswordInput, TextInput } from '@mantine/core'
 import { Form, Field, DayField, num, str, useIdForEntry } from '../components/Forms'
 import { api, isDesktop, useStore, useMutation } from '../store'
 import { zonedDate, type Profile } from '../domain'
@@ -50,9 +51,9 @@ export function AuthPage({ register = false }: { register?: boolean }) {
             required
           />
           <PasswordInput
+            autoFocus
             label="Пароль"
             name="password"
-            description={register ? 'От 12 символов' : undefined}
             minLength={register ? 12 : 1}
             maxLength={256}
             autoComplete={register ? 'new-password' : 'current-password'}
@@ -81,7 +82,7 @@ export function ProfileForm() {
             birth: str(f, 'birth'),
             height: num(f, 'height'),
             zone: str(f, 'zone'),
-            sex: str(f, 'sex') as Profile['sex'],
+            sex: (str(f, 'sex') === 'unspecified' ? '' : str(f, 'sex')) as Profile['sex'],
           }
           await mutate({ kind: 'onboard', profile, id, weight: num(f, 'weight') })
           navigate('/', { replace: true })
@@ -98,17 +99,17 @@ export function ProfileForm() {
           <DayField name="birth" label="Дата рождения" required max={today} />
           <Field name="height" label="Рост, см" max={300} required />
           <Field name="weight" label="Масса, кг" required />
-          <NativeSelect
-            name="sex"
+          <Picker
+            name="sex" defaultValue="unspecified"
             label="Пол"
             data={[
-              { value: '', label: 'Не указан' },
+              { value: 'unspecified', label: 'Не указан' },
               { value: 'male', label: 'Мужской' },
               { value: 'female', label: 'Женский' },
             ]}
           />
         </div>
-        <NativeSelect label="Часовой пояс" name="zone" defaultValue={localZone} data={zones} />
+        <Picker label="Часовой пояс" name="zone" defaultValue={localZone} data={zones} searchable nothingFoundMessage="Часовой пояс не найден" />
       </Form>
     </section>
   )

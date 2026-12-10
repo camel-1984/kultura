@@ -1,85 +1,50 @@
-import { lazy, Suspense, type ReactNode } from 'react'
-import { Button, Skeleton } from '@mantine/core'
-import { Link, NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { lazy, Suspense, useLayoutEffect, useRef } from 'react'
+import { Button } from '@mantine/core'
+import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
 import { isDesktop, Provider, useStore } from './store'
 import { AuthPage, NotFoundPage, ProfileForm } from './pages/AccountPages'
 import { JournalPage } from './pages/JournalPage'
 import { ProgramsPage, ProgramPage } from './pages/ProgramsPage'
 import { NutritionPage } from './pages/NutritionPage'
 import { RecoveryPage } from './pages/RecoveryPage'
+import ProfilePage from './pages/ProfilePage'
+import { NotesPage } from './pages/NotesPage'
+import { PageSkeleton } from './components/PageSkeleton'
 const ProgressPage = lazy(() => import('./pages/ProgressPage'))
-const loadProfile = () => import('./pages/ProfilePage')
-const ProfilePage = lazy(loadProfile)
 const links = [
   ['/', 'Дневник'],
   ['/nutrition', 'Питание'],
   ['/programs', 'Тренировки'],
   ['/profile', 'Профиль'],
 ]
-function ProgressSkeleton() {
-  return (
-    <section aria-label="Загрузка прогресса" role="status" className="progress-skeleton">
-      <Skeleton height={36} width={112} />
-      <Skeleton height={55} width={210} />
-      <div className="filters">
-        {[1, 2, 3].map((part) => <Skeleton key={part} height={38} />)}
-      </div>
-      <Skeleton height={78} />
-      <Skeleton height={114} />
-    </section>
-  )
-}
-function ProfileSkeleton() {
-  return (
-    <section aria-label="Загрузка профиля" role="status" className="page-skeleton">
-      <div className="page-top">
-        <Skeleton height={55} width={210} />
-        <div className="actions">
-          <Skeleton height={36} width={150} />
-          <Skeleton height={36} width={80} />
-        </div>
-      </div>
-      <div className="panel">
-        <Skeleton height={32} width={135} />
-        <div className="summary">
-          {[1, 2, 3, 4].map((part) => <Skeleton key={part} height={58} />)}
-        </div>
-      </div>
-      <Skeleton height={34} width={220} />
-      <Skeleton height={60} />
-      <Skeleton height={236} />
-    </section>
-  )
-}
-function RecoverySkeleton() {
-  return (
-    <section aria-label="Загрузка восстановления" role="status" className="page-skeleton">
-      <Skeleton height={36} width={112} />
-      <Skeleton height={55} width="min(100%, 320px)" />
-      <div className="columns calendar-layout">
-        <Skeleton height={330} />
-        <Skeleton height={310} />
-      </div>
-      <Skeleton height={36} width={150} />
-    </section>
-  )
-}
-const skeletons: Record<string, ReactNode> = {
-  '/profile': <ProfileSkeleton />,
-  '/recovery': <RecoverySkeleton />,
-  '/progress': <ProgressSkeleton />,
-}
 function Shell() {
   const { ready, data, error, refresh, canRegister } = useStore()
   const { pathname, search } = useLocation()
-  const loading = skeletons[pathname] ?? <p role="status">Загрузка…</p>
+  const navigation = useNavigationType()
+  const previousPath = useRef(pathname)
+  useLayoutEffect(() => {
+    if (previousPath.current !== pathname && navigation !== 'POP') {
+      window.scrollTo({ top: 0, behavior: 'instant' })
+    }
+    previousPath.current = pathname
+  }, [pathname, navigation])
+  const lastReadyPath = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    if (ready && data?.profile) lastReadyPath.current = pathname
+  }, [ready, data?.profile, pathname])
+  const loading = <PageSkeleton pathname={pathname} />
   const privateUI = Boolean(data?.profile)
+  const programId = /^\/programs\/([^/]+)\/?$/.exec(pathname)?.[1]
+  const partialLoading = privateUI && (
+    (lastReadyPath.current === pathname && (pathname === '/recovery' || pathname === '/')) ||
+    pathname === '/nutrition' || pathname === '/progress' ||
+    (programId && data?.versions.some(({ programId: versionProgram }) => versionProgram === programId)))
   const entry = canRegister ? '/register' : '/login'
   const entryRoute = isDesktop ? pathname === entry : pathname === '/login' || pathname === '/register'
   const login = pathname === '/login' || pathname === '/register'
   return (
     <>
-      <header>
+      <header className="app-header">
         <div className="container header">
           <Link className="brand" to="/">
             Культура<span aria-hidden="true">.</span>
@@ -91,14 +56,13 @@ function Shell() {
                   <li key={to}>
                     <NavLink
                       to={to}
-                      onPointerEnter={to === '/profile' ? () => void loadProfile().catch(() => {}) : undefined}
-                      onFocus={to === '/profile' ? () => void loadProfile().catch(() => {}) : undefined}
+                      data-label={label}
                       end={to === '/'}
                       className={
                         to === '/' && ['/progress', '/recovery'].includes(pathname) ? 'sub-active' : undefined
                       }
                     >
-                      {label}
+                      <span>{label}</span>
                     </NavLink>
                   </li>
                 ))}
@@ -116,8 +80,8 @@ function Shell() {
             </Button>
           </div>
         )}
-        {!ready && !(privateUI && pathname === '/nutrition') ? (
-          loading
+        {!ready && !partialLoading ? (
+          error ? null : loading
         ) : !data ? (
           error ? null : entryRoute ? (
             <AuthPage key={pathname} register={pathname === '/register'} />
@@ -134,8 +98,9 @@ function Shell() {
               <Route index element={<JournalPage />} />
               <Route path="nutrition" element={<NutritionPage />} />
               <Route path="programs" element={<ProgramsPage />} />
-              <Route path="programs/:id" element={<ProgramPage />} />
+              <Route path="programs/:id" element={<ProgramPage key={pathname} />} />
               <Route path="profile" element={<ProfilePage />} />
+              <Route path="profile/notes" element={<NotesPage />} />
               <Route path="profile/measurements" element={<Navigate replace to="/profile" />} />
               <Route path="profile/bio" element={<Navigate replace to="/profile" />} />
               <Route path="onboarding" element={<Navigate replace to="/" />} />
@@ -155,8 +120,20 @@ function safeNext(search: string) {
 }
 export function App() {
   return (
-    <Provider>
-      <Shell />
-    </Provider>
+    <div onKeyDownCapture={(event) => {
+      const target = event.target
+      if (!(target instanceof Element)) return
+      const password = target instanceof HTMLInputElement && target.name.toLowerCase().includes('password')
+      const confirmation = target instanceof HTMLInputElement && target.name === 'confirmation'
+      if (event.key === 'Tab' || (event.key === 'Enter' && !password && !confirmation && !target.matches('textarea')) ||
+        (event.key === ' ' && target.matches('button, summary, input[type=checkbox], input[type=radio]')) ||
+        (target.matches('select, input[type=number]') && event.key.startsWith('Arrow'))) {
+        event.preventDefault()
+      }
+    }}>
+      <Provider>
+        <Shell />
+      </Provider>
+    </div>
   )
 }

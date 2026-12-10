@@ -5,8 +5,8 @@ import { sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { db, first, Problem, assert } from './db.js'
 import { authRoutes, digest, origin } from './auth.js'
-import { envelope } from './validation.js'
-import { chronologyQuery, chronologySlice, getState, latestValues, saveChange, stateQuery, valuesQuery, weightHistory, weightQuery } from './diary.js'
+import { envelope, validationFields } from './validation.js'
+import { chronologyQuery, chronologySlice, getState, latestValues, ratingHistory, saveChange, stateQuery, valuesQuery, weightHistory, weightQuery } from './diary.js'
 
 export async function createApp() {
   const app = Fastify({
@@ -33,9 +33,9 @@ export async function createApp() {
       let message = 'Проверьте значения в форме.'
       if (path.includes('token')) message = 'Откройте одноразовую ссылку первичной настройки.'
       if (path.includes('password')) message = 'Проверьте длину пароля.'
-      return reply.code(400).send({ message })
+      return reply.code(400).send({ message, fields: validationFields(err) })
     }
-    if (err instanceof Problem) return reply.code(err.statusCode).send({ message: err.message })
+    if (err instanceof Problem) return reply.code(err.statusCode).send({ message: err.message, fields: err.fields })
     if (code === '23P01')
       return reply
         .code(409)
@@ -86,6 +86,7 @@ export async function createApp() {
           { isolationLevel: 'repeatable read', accessMode: 'read only' })
       })
       privateApi.get('/weight-history', async (req) => weightHistory(db, req.owner, weightQuery.parse(req.query)))
+      privateApi.get('/rating-history', async (req) => ratingHistory(db, req.owner, weightQuery.parse(req.query)))
       privateApi.get('/latest-values', async (req) => latestValues(db, req.owner, valuesQuery.parse(req.query)))
       privateApi.post('/changes', async (req) => {
         const body = envelope.parse(req.body)

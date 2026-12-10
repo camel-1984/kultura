@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { memo, useId, useLayoutEffect, useRef } from 'react'
 import { formatNumber } from '../dates'
 import type { Period } from '../domain'
 import { smoothLine } from './chartGeometry'
@@ -8,13 +8,13 @@ export type TimelineSlot = {
   index: number
   label: string
   caption: string
-  mass?: { date: string; value: number }
+  mass?: { value: number }
   workouts: number
   nutrition: number
   other: boolean
 }
 
-export function ChronologyPlot({ slots, step, offset, scale, selected, programs, stages, lastDay }: {
+export const ChronologyPlot = memo(function ChronologyPlot({ slots, step, offset, scale, selected, programs, stages, lastDay, moving }: {
   slots: TimelineSlot[]
   step: number
   offset: number
@@ -23,6 +23,7 @@ export function ChronologyPlot({ slots, step, offset, scale, selected, programs,
   programs: Period[]
   stages: Period[]
   lastDay: number
+  moving: boolean
 }) {
   const gradient = useId()
   const width = slots.length * step
@@ -35,10 +36,18 @@ export function ChronologyPlot({ slots, step, offset, scale, selected, programs,
     return (index - firstIndex + (day - from + withinDay) / duration) * step
   }
   const weights = slots.flatMap(({ index, mass }) => mass ? [{ index, ...mass }] : [])
-  const min = Math.floor(Math.min(...weights.map(({ value }) => value)) - 1)
-  const max = Math.ceil(Math.max(...weights.map(({ value }) => value)) + 1)
+  const values = weights.map(({ value }) => value)
+  const minValue = Math.floor(Math.min(...values)) - 1
+  const maxValue = Math.ceil(Math.max(...values)) + 1
+  const settled = useRef<{ scale: ChronologyScale; min: number; max: number } | null>(null)
+  const frozen = moving && settled.current?.scale === scale ? settled.current : null
+  const min = frozen?.min ?? minValue
+  const max = frozen?.max ?? maxValue
+  useLayoutEffect(() => {
+    if (!moving && Number.isFinite(minValue)) settled.current = { scale, min: minValue, max: maxValue }
+  }, [moving, scale, minValue, maxValue])
   const samples = weights.map((sample) => ({
-    ...sample, x: x(sample.index), y: 91 - 57 * (sample.value - min) / (max - min),
+    ...sample, x: x(sample.index), y: 91 - 57 * Math.max(0, Math.min(1, (sample.value - min) / (max - min))),
   }))
   const line = smoothLine(samples)
   const current = samples.find(({ index }) => index === selected)
@@ -47,7 +56,8 @@ export function ChronologyPlot({ slots, step, offset, scale, selected, programs,
     const spans = periods.flatMap((period) => {
       const start = dayNumber(period.start)
       if (start > lastDay) return []
-      const end = period.end ? Math.min(dayNumber(period.end), lastDay) : lastDay
+      const end = period.end ? Math.min(dayNumber(period.end) - Number(Boolean(period.endExclusive)), lastDay) : lastDay
+      if (end < start) return []
       const left = Math.max(periodX(start), 0)
       const right = Math.min(periodX(end + 1), width)
       if (left >= right) return []
@@ -107,4 +117,4 @@ export function ChronologyPlot({ slots, step, offset, scale, selected, programs,
       {periodLine(stages, 'stage', 227)}
     </svg>
   )
-}
+})

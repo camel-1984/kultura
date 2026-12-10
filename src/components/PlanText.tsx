@@ -1,37 +1,52 @@
-import { useEffect, useRef, useState } from 'react'
+import { Children, type ReactNode, memo, useEffect, useRef, useState } from 'react'
 import { Textarea } from '@mantine/core'
 import Markdown from 'react-markdown'
 import remarkBreaks from 'remark-breaks'
-import { Dialog, Form, useIdForEntry } from './Forms'
-import { useMutation } from '../store'
+import { Dialog, Form, InvalidFields } from './Forms'
+import { exerciseLine, hasLongExerciseName, normalizePlan } from '../../shared/programText'
+
+function exerciseRows(children: ReactNode) {
+  return Children.map(children, (child) => {
+    const match = typeof child === 'string' ? exerciseLine(child) : null
+    if (!match) return child
+    return <span className={match.groups?.scheme ? 'plan-exercise plan-exercise-scheme' : 'plan-exercise'}
+      title={match[1] + ' ' + match[2]}>
+      <span>{match[1]}</span>
+      <span>{' '}{match[2]}</span>
+    </span>
+  })
+}
+
+const planComponents = {
+  p: ({ children }: { children?: ReactNode }) => <p>{exerciseRows(children)}</p>,
+  li: ({ children }: { children?: ReactNode }) => <li>{exerciseRows(children)}</li>,
+}
 const plugins = [remarkBreaks]
-function PlanMarkdown({ text }: { text: string }) {
+const PlanMarkdown = memo(function PlanMarkdown({ text }: { text: string }) {
   return (
     <div className="plan-text">
-      <Markdown skipHtml disallowedElements={['img']} remarkPlugins={plugins}>
+      <Markdown skipHtml disallowedElements={['img']} remarkPlugins={plugins} components={planComponents}>
         {text}
       </Markdown>
     </div>
   )
-}
+})
 function PlanEditor({
-  program,
   slot,
   name,
   text,
   anchor,
+  applyDraft,
   close,
 }: {
-  program: string
   slot: string
   name: string
   text: string
   anchor: HTMLElement
+  applyDraft: (text: string) => void
   close: () => void
 }) {
-  const [draft, setDraft] = useState(text),
-    id = useIdForEntry(),
-    mutate = useMutation()
+  const [draft, setDraft] = useState(text)
   const [legacy] = useState(() => {
     try {
       return localStorage.getItem(
@@ -44,9 +59,12 @@ function PlanEditor({
   return (
     <Dialog title={name} anchor={anchor} close={close}>
       <Form
+        label="В черновик"
         saveDisabled={draft.trim() === text.trim()}
         submit={async () => {
-          await mutate({ kind: 'plan', id, programId: program, key: slot, text: draft })
+          const next = normalizePlan(draft)
+          if (hasLongExerciseName(next, text)) throw new InvalidFields(['plan'])
+          applyDraft(next)
           close()
         }}
       >
@@ -56,7 +74,8 @@ function PlanEditor({
           </button>
         )}
         <Textarea
-          label="Текст или Markdown"
+          name="plan"
+          label="План дня"
           value={draft}
           onChange={(e) => setDraft(e.currentTarget.value)}
           maxLength={64000}
@@ -69,10 +88,10 @@ function PlanEditor({
   )
 }
 export default function PlanText(props: {
-  program: string
   slot: string
   name: string
   text: string
+  applyDraft: (text: string) => void
   readOnly: boolean
   scrollTo: boolean
 }) {

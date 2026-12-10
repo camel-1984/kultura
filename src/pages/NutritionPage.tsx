@@ -1,8 +1,9 @@
+import { EditButton } from '../components/EditButton'
 import { useState } from 'react'
 import { stageLabels, type NutritionStage, type Stage } from '../domain'
 import { useDiary, useStore } from '../store'
 import { PeriodEditor } from '../components/PeriodEditor'
-import { NutritionCalendar } from '../components/NutritionCalendar'
+import { ActivityCalendar } from '../components/ActivityCalendar'
 import { formatDate, formatNumber } from '../dates'
 export function NutritionPage() {
   const d = useDiary()
@@ -10,7 +11,9 @@ export function NutritionPage() {
   const [edit, setEdit] = useState<{ stage: Stage; entry?: NutritionStage; anchor: HTMLElement }>()
   return (
     <>
-      <h1>Питание</h1>
+      <div className="page-top">
+        <h1>Питание</h1>
+      </div>
       <div className="catalog">
         {d.options.map((s) => (
           <button className="tile" disabled={!ready} key={s} onClick={(e) => setEdit({ stage: s, anchor: e.currentTarget })}>
@@ -18,7 +21,7 @@ export function NutritionPage() {
           </button>
         ))}
       </div>
-      <NutritionCalendar />
+      <ActivityCalendar />
       <section>
         <h2 className="history-title">История этапов</h2>
         {!d.stages.length && <p className="empty">История питания пока пуста.</p>}
@@ -34,19 +37,17 @@ export function NutritionPage() {
                   {s.kcal} ккал · Б {s.protein} г · Ж {s.fatGrams} г · У {s.carbs} г
                 </p>
                 <small>
-                  Цель {s.weight} кг{s.fat !== null && ' · ' + s.fat + '% жира'}
+                  Цель {formatNumber(s.weight)} кг{s.fat !== null && ' · ' + formatNumber(s.fat) + '% жира'}
                   {s.targetDate && ' к ' + formatDate(s.targetDate)}
                   {s.weeklyRate !== null && ' · ' + (s.weeklyRate > 0 ? '+' : '') + formatNumber(s.weeklyRate) + ' кг/нед.'}
                 </small>
                 {d.stageWeights[s.id] && (
                   <p>
-                    Масса за период: {d.stageWeights[s.id].first} → {d.stageWeights[s.id].last} кг
+                    Масса за период: {formatNumber(d.stageWeights[s.id].first)} → {formatNumber(d.stageWeights[s.id].last)} кг
                   </p>
                 )}
               </div>
-              <button className="text-action" disabled={!ready} onClick={(e) => setEdit({ stage: s.stage, entry: s, anchor: e.currentTarget })}>
-                Изменить
-              </button>
+              <EditButton disabled={!ready} onClick={(e) => setEdit({ stage: s.stage, entry: s, anchor: e.currentTarget })} />
             </li>
           ))}
         </ul>

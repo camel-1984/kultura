@@ -9,6 +9,16 @@ const migrations = [
   ['0001_diary.sql', '0001_catalog.sql'],
   ['0002_diary_review.sql'],
   ['0003_nutrition_days.sql'],
+  ['0004_workout_rating.sql'],
+  ['0005_program_activations.sql'],
+  ['0006_private_notes.sql'],
+  ['0007_private_note_password.sql'],
+  ['0008_supplement_settings.sql'],
+  ['0009_supplement_day_dose.sql'],
+  ['0010_program_frequency.sql'],
+  ['0011_training_duration_and_note_time.sql'],
+  ['0012_program_catalog_and_note_marks.sql'],
+  ['0013_program_switch_dates.sql'],
 ]
 
 export function openDiary(path: string, folder: URL) {
