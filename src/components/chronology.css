@@ -1,0 +1,520 @@
+.chronology.panel {
+  margin-top: clamp(1.25rem, 3vw, 2rem);
+  padding: clamp(1rem, 2.4vw, 1.75rem);
+  overflow: clip;
+}
+
+.chronology-header,
+.chronology-selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.7rem 1rem;
+}
+
+.chronology-header {
+  margin-bottom: 1rem;
+}
+
+.chronology-header h2 {
+  margin: 0;
+}
+
+.chronology-scales {
+  display: flex;
+  gap: 0.15rem;
+  padding: 0.2rem;
+  border: 1px solid var(--line);
+  border-radius: 0.65rem;
+  background: var(--paper);
+}
+
+.chronology-scales button,
+.chronology-dates button {
+  border: 0;
+  border-radius: 0.42rem;
+  padding: 0.35rem 0.62rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--blue);
+  background: transparent;
+  cursor: pointer;
+}
+
+.chronology-scales button:hover,
+.chronology-dates button:hover,
+.chronology-dates button[aria-pressed='true'] {
+  background: var(--selected);
+}
+
+.chronology-scales button[aria-pressed='true'] {
+  background: var(--card);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--ink) 15%, transparent);
+}
+
+.chronology-instrument {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  border: 1px solid var(--line);
+  border-radius: 0.8rem;
+  background:
+    radial-gradient(ellipse at 50% 54%, color-mix(in srgb, var(--selected) 72%, transparent), transparent 74%),
+    linear-gradient(180deg, var(--card), var(--paper));
+}
+
+.chronology-instrument::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: linear-gradient(90deg, var(--card), transparent 9%, transparent 91%, var(--card));
+}
+
+.chronology-needle {
+  position: absolute;
+  z-index: 3;
+  inset: 24px auto 9px calc(100% * 2 / 3);
+  width: 1px;
+  transform: translateX(-50%);
+  pointer-events: none;
+  background: linear-gradient(180deg, transparent, var(--red) 86px, transparent 91px,
+    transparent 143px, var(--red) 148px, transparent);
+}
+
+.chronology-needle::after {
+  content: '';
+  position: absolute;
+  top: 82px;
+  left: 50%;
+  width: 3px;
+  height: 15px;
+  transform: translateX(-50%);
+  border-radius: 2px;
+  background: var(--red);
+}
+
+.chronology-rail {
+  overflow: hidden;
+  position: relative;
+  overscroll-behavior-x: contain;
+  overflow-anchor: none;
+  user-select: none;
+}
+
+.chronology-track {
+  position: relative;
+  width: calc(100% + var(--travel));
+  height: 236px;
+  contain: layout paint;
+  background:
+    linear-gradient(var(--line), var(--line)) 0 49px / 100% 1px no-repeat,
+    linear-gradient(var(--line), var(--line)) 0 81px / 100% 1px no-repeat,
+    linear-gradient(var(--line), var(--line)) 0 113px / 100% 1px no-repeat,
+    linear-gradient(var(--line), var(--line)) 0 163px / 100% 1px no-repeat;
+}
+
+.chronology-plot {
+  position: absolute;
+  top: 0;
+  pointer-events: none;
+}
+
+.chronology-guides {
+  fill: none;
+  stroke: var(--line);
+  opacity: 0.8;
+}
+
+.chronology-mass-line {
+  fill: none;
+  stroke: var(--chart-primary);
+  stroke-width: 2.25px;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.chronology-mass-point {
+  fill: var(--card);
+  stroke: var(--chart-selected);
+  stroke-width: 1.5px;
+}
+
+.chronology-mass-value {
+  fill: var(--blue);
+  font: 600 11px 'Golos Text Variable', sans-serif;
+}
+
+.chronology-workout-mark,
+.chronology-key-workout::before {
+  fill: var(--blue);
+  background: var(--blue);
+}
+
+.chronology-nutrition-mark,
+.chronology-key-nutrition::before {
+  fill: var(--red);
+  background: var(--red);
+}
+
+.chronology-other-mark,
+.chronology-key-other::before {
+  fill: var(--muted);
+  background: var(--muted);
+}
+
+.chronology-period-line {
+  color: var(--blue);
+}
+
+.chronology-period-line[data-kind='stage'] {
+  color: var(--red);
+}
+
+.chronology-period-span,
+.chronology-period-change path {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.chronology-period-span {
+  stroke-width: 2.5px;
+  opacity: 0.55;
+}
+
+.chronology-period-change path {
+  stroke-width: 2.5px;
+}
+
+.chronology-period-line[data-kind='stage'] .chronology-period-change path {
+  fill: var(--card);
+  stroke-width: 2px;
+}
+
+.chronology-tick {
+  position: absolute;
+  top: 108px;
+  height: 56px;
+  transform: translateX(-50%);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.chronology-tick:hover strong {
+  color: var(--red);
+}
+
+.chronology-tick::before {
+  content: '';
+  align-self: start;
+  position: absolute;
+  height: 8px;
+  width: 1px;
+  background: var(--muted);
+}
+
+.chronology-tick-face {
+  display: grid;
+  text-align: center;
+  gap: 0.14rem;
+  padding-top: 8px;
+  color: var(--blue);
+  white-space: nowrap;
+}
+
+.chronology-tick strong {
+  font: 650 1rem/1.05 'Golos Text Variable', sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.chronology-tick small {
+  font-size: 0.65rem;
+  color: var(--muted);
+}
+
+.chronology-tick[data-selected='true'] strong {
+  font-weight: 800;
+}
+
+.chronology-tick[data-selected='true']::before {
+  opacity: 0;
+}
+
+.chronology-legend {
+  display: flex;
+  gap: 0.4rem 0.95rem;
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: 0.72rem;
+  margin: 0.65rem 0 1.05rem;
+}
+
+.chronology-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.chronology-legend span::before {
+  content: '';
+  width: 0.55rem;
+  height: 0.42rem;
+  border-radius: 2px;
+}
+
+.chronology-legend .chronology-key-workout::before {
+  width: 0.72rem;
+  height: 0.24rem;
+}
+
+.chronology-legend .chronology-key-nutrition::before {
+  width: 0.42rem;
+}
+
+.chronology-legend .chronology-key-other::before {
+  width: 0.36rem;
+  height: 0.36rem;
+  border-radius: 50%;
+}
+
+.chronology-legend .chronology-key-program::before {
+  width: 2px;
+  height: 0.55rem;
+  background: var(--blue);
+}
+
+.chronology-legend .chronology-key-stage::before {
+  width: 0.42rem;
+  height: 0.42rem;
+  border: 1.5px solid var(--red);
+  border-radius: 0;
+  transform: rotate(45deg);
+}
+
+.chronology-selection {
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--line);
+}
+
+.chronology-selection time {
+  display: block;
+  color: var(--blue);
+  font: 730 clamp(1.15rem, 2.15vw, 1.6rem)/1.12 'Golos Text Variable', sans-serif;
+}
+
+.chronology-selection time::first-letter {
+  text-transform: uppercase;
+}
+
+.chronology-period,
+.chronology-secondary {
+  margin: 0.22rem 0 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.chronology-nav,
+.chronology-arrows,
+.chronology-jump {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.chronology-arrows .mantine-Button-root {
+  width: 1.85rem;
+  padding-inline: 0;
+}
+
+.chronology-date-control {
+  position: relative;
+}
+
+.chronology-jump {
+  background: var(--card);
+  width: 10.75rem;
+  min-height: 1.6rem;
+  align-items: flex-start;
+}
+
+.chronology-jump .mantine-InputWrapper-root {
+  flex: 1;
+  min-width: 0;
+}
+
+.chronology-jump .mantine-Input-input {
+  height: 1.6rem;
+  min-height: 1.6rem;
+}
+
+.chronology-jump .mantine-InputWrapper-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.chronology-dates {
+  display: flex;
+  gap: 0.3rem;
+  flex-wrap: wrap;
+  margin-top: 0.65rem;
+}
+
+.chronology-dates button {
+  padding: 0.16rem 0.35rem;
+  border: 1px solid var(--line);
+}
+
+.chronology-summary {
+  margin-top: 0.85rem;
+  height: var(--chronology-summary-size, auto);
+  overflow: clip;
+  overflow-clip-margin: 3px;
+  overflow-anchor: none;
+  container-type: inline-size;
+}
+
+.chronology-summary-content {
+  display: flow-root;
+}
+
+.chronology-day,
+.chronology-loading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.55rem;
+}
+
+@container (min-width: 29rem) {
+  .chronology-day,
+  .chronology-loading {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (min-width: 53rem) {
+  .chronology-day,
+  .chronology-loading {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.chronology-retry {
+  grid-column: 1 / -1;
+  margin: 0;
+  min-height: 2rem;
+  margin-bottom: 0.55rem;
+}
+
+.chronology-detail {
+  min-width: 0;
+  min-height: 5.15rem;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 0.62rem;
+  background: var(--paper);
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+
+.chronology-detail h3 {
+  margin: 0 0 0.45rem;
+  font-family: inherit;
+  font-size: 0.78rem;
+  color: var(--blue);
+}
+
+.chronology-detail:nth-child(n+5) {
+  background: transparent;
+}
+
+.chronology-detail:nth-child(n+5) h3,
+.chronology-no-data {
+  color: var(--muted);
+}
+
+.chronology-no-data {
+  margin: 0;
+  font-size: 0.82rem;
+}
+
+.chronology-detail > strong + .chronology-secondary + .chronology-no-data {
+  margin-top: 0.3rem;
+}
+
+.chronology-detail > .chronology-program-note,
+.chronology-detail > div + div {
+  border-top: 1px solid var(--line);
+  margin-top: 0.45rem;
+  padding-top: 0.45rem;
+}
+
+.chronology-values,
+.chronology-supplements {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chronology-values div,
+.chronology-supplements li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.35rem 0.6rem;
+  flex-wrap: wrap;
+}
+
+.chronology-values div + div,
+.chronology-supplements li + li {
+  margin-top: 0.22rem;
+}
+
+.chronology-values dd {
+  margin: 0;
+  font-weight: 650;
+}
+
+.chronology-supplements span {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.chronology-note {
+  margin: 0.35rem 0 0;
+  white-space: pre-wrap;
+}
+
+.chronology-complete {
+  margin: 0.3rem 0 0;
+  font-weight: 600;
+}
+
+.chronology-complete span {
+  color: var(--red);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chronology-summary {
+    transition: height 230ms cubic-bezier(0.22, 0.68, 0.27, 1);
+  }
+
+  .chronology-day,
+  .chronology-jump {
+    animation: chronology-reveal 210ms ease-out both;
+  }
+
+}
+
+@keyframes chronology-reveal {
+  from { opacity: 0.72; }
+  to { opacity: 1; }
+}
