@@ -1,19 +1,25 @@
 import { EditButton } from '../components/EditButton'
 import { Picker } from '../components/Picker'
-import { useState } from 'react'
+import { useRef, useState, type RefObject } from 'react'
 import { Link } from 'react-router-dom'
 import { Chronology } from '../components/Chronology'
 import { Button } from '@mantine/core'
 import { recordExercises, type PersonalRecord } from '../domain'
 import { formatDate, formatNumber } from '../dates'
 import { useDiary, useMutation, useStore } from '../store'
+import { desktopAppearance } from '../appearance'
 import { Dialog, Form, Field, DayField, str, num, optional, useIdForEntry } from '../components/Forms'
-function RecordEditor({ record, anchor, close }: { record?: PersonalRecord; anchor: HTMLElement; close: () => void }) {
+function RecordEditor({ record, anchor, close, appearanceToggle }: {
+  record?: PersonalRecord
+  anchor: HTMLElement
+  close: () => void
+  appearanceToggle?: RefObject<HTMLButtonElement | null>
+}) {
   const { today, profile } = useDiary()
   const id = useIdForEntry(record?.id),
     mutate = useMutation()
   return (
-    <Dialog title="Личный рекорд" anchor={anchor} close={close}>
+    <Dialog title="Личный рекорд" anchor={anchor} close={close} overlayShortcut={appearanceToggle}>
       <Form
         submit={async (f) => {
           const name = recordExercises.find((exercise) => exercise === str(f, 'name'))
@@ -51,6 +57,7 @@ export default function ProfilePage() {
     p = d.profile!
   const [edit, setEdit] = useState<{ record?: PersonalRecord; anchor: HTMLElement }>(),
     [error, setError] = useState('')
+  const appearanceToggle = useRef<HTMLButtonElement>(null)
   const weight = d.latestWeight
   const age =
     Number(d.today.slice(0, 4)) - Number(p.birth.slice(0, 4)) -
@@ -70,7 +77,10 @@ export default function ProfilePage() {
       </div>
       {error && <p className="error-line" role="alert">{error}</p>}
       <section className="panel">
-        <h2>{p.name}</h2>
+        <h2>{desktopAppearance
+          ? <button type="button" className="appearance-toggle" ref={appearanceToggle}
+              aria-description="Переключить оформление" onClick={desktopAppearance.toggle}>{p.name}</button>
+          : p.name}</h2>
         <dl className="summary summary-large-values">
           <div>
             <dt>Масса</dt>
@@ -112,7 +122,8 @@ export default function ProfilePage() {
         </ul>
       </section>
       <Chronology />
-      {edit && <RecordEditor record={edit.record} anchor={edit.anchor} close={() => setEdit(undefined)} />}
+      {edit && <RecordEditor record={edit.record} anchor={edit.anchor} close={() => setEdit(undefined)}
+        appearanceToggle={desktopAppearance ? appearanceToggle : undefined} />}
     </>
   )
 }

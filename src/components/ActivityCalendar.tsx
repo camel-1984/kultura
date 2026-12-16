@@ -2,7 +2,7 @@ import { memo, useMemo, useState, type CSSProperties } from 'react'
 import { useElementSize } from '@mantine/hooks'
 import { formatDate, parseDate } from '../dates'
 import { dayNumber, dayString } from '../../shared/calendar'
-import { shiftDate, useDiary, useMutation, useStore } from '../store'
+import { isDesktop, shiftDate, useDiary, useMutation, useStore } from '../store'
 import { historyPeriods } from './historyPeriods'
 
 const weekdayLabels = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс']
@@ -65,7 +65,7 @@ const ActivityDays = memo(function ActivityDays({ period, switched, ready, loadi
   switched: boolean
   ready: boolean
   loading: boolean
-  onRead: (date: string) => void
+  onRead: (date?: string) => void
 }) {
   const { today, profile, nutritionDays } = useDiary()
   const mutate = useMutation(true)
@@ -126,7 +126,7 @@ const ActivityDays = memo(function ActivityDays({ period, switched, ready, loadi
   return (
     <>
       <div ref={ref} data-switched={switched || undefined} className="nutrition-calendar-chart" aria-busy={loading} role="group" aria-label="Дни выполнения плана"
-        onPointerLeave={() => onRead(today)}>
+        onPointerLeave={() => onRead(isDesktop ? undefined : today)}>
         {quarter ? (
           <div key={period} className="nutrition-quarter" data-compact={compactQuarter}
             style={{ '--nutrition-columns': columns } as CSSProperties}>

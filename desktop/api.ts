@@ -8,6 +8,7 @@ import {
 } from '../server/diary.js'
 import { credentials, envelope, validationFields } from '../server/validation.js'
 import { PRIVATE_NOTE_MAX_LENGTH } from '../shared/model.js'
+import { readTrainingStatistics } from './training-statistics.js'
 import { createPrivateNotes } from './private-notes.js'
 import type { openDiary } from './db.js'
 
@@ -25,6 +26,7 @@ export function createLocalApi(db: ReturnType<typeof openDiary>) {
   let nextUnlock = 0
 
   async function handle(request: Request, url: URL) {
+    if (request.method === 'GET' && request.signal.aborted) return new Response(null, { status: 499 })
     const account = await first<{ id: string; unlocked: number }>(cx, sql`SELECT id,unlocked FROM users`)
     const route = request.method + ' ' + url.pathname
     const query = Object.fromEntries(url.searchParams)
@@ -37,6 +39,10 @@ export function createLocalApi(db: ReturnType<typeof openDiary>) {
     switch (route) {
       case 'GET /api/session':
         return respond({ signedIn: Boolean(account?.unlocked), canRegister: !account })
+      case 'GET /api/bootstrap':
+        return account?.unlocked
+          ? respond({ signedIn: true, state: await getState(cx, account.id, {}) })
+          : respond({ signedIn: false, canRegister: !account })
       case 'POST /api/register': {
         assert(!account, 409, 'Владелец уже зарегистрирован.')
         const { username, password } = registration.parse(await body())
@@ -149,6 +155,8 @@ export function createLocalApi(db: ReturnType<typeof openDiary>) {
         await privateNotes.remove(account.id, id)
         return respond({ entries: await privateNotes.list(account.id) })
       }
+      case 'GET /api/training-statistics':
+        return respond(await readTrainingStatistics(cx, account.id))
       case 'GET /api/state':
         return respond(await getState(cx, account.id, stateQuery.parse(query)))
       case 'GET /api/chronology':

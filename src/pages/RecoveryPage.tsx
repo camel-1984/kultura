@@ -1,6 +1,6 @@
 import { EditButton } from '../components/EditButton'
 import { Picker } from '../components/Picker'
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { median } from '../../shared/metrics'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Button, Checkbox, Textarea, TextInput } from '@mantine/core'
@@ -8,7 +8,7 @@ import { Calendar } from '../components/Calendar'
 import { ArchivePanel } from '../components/ArchivePanel'
 import { RecoveryGraph, type RecoveryPoint } from '../components/RecoveryGraph'
 import { Form, Field, DayField, Dialog, str, optional, maybeNum, useIdForEntry } from '../components/Forms'
-import { useDiary, useMutation, useStore } from '../store'
+import { isDesktop, useDiary, useMutation, useStore } from '../store'
 import { formatDate, isDate } from '../dates'
 import { SHORT_NOTE_MAX_LENGTH, supplementArchived, supplementCovers, type Habit, type Recovery } from '../domain'
 const doseLabel = (habit: Habit) => habit.dose === null ? habit.name :
@@ -91,7 +91,7 @@ function SupplementRows({ items, onEdit, archived = false }: {
     </ul>
   )
 }
-function Day({ date, ready }: { date: string; ready: boolean }) {
+function Day({ date, ready, onDraft }: { date: string; ready: boolean; onDraft: (date?: string) => void }) {
   const d = useDiary()
   const mutate = useMutation(true)
   const entry = d.recovery.find((item) => item.date === date)
@@ -116,12 +116,16 @@ function Day({ date, ready }: { date: string; ready: boolean }) {
     draftDoses[habit.id] !== undefined && draftDoses[habit.id] !== initialDose(habit))
   const marksChanged = supplements.some((habit) => canMark(habit) &&
     draftMarks[habit.id] !== undefined && draftMarks[habit.id] !== initialMark(habit))
+  const dirty = fieldsChanged || marksChanged || dosesChanged
+  useEffect(() => {
+    if (isDesktop) onDraft(dirty ? date : undefined)
+  }, [date, dirty, onDraft])
   return (
-    <section className="panel" inert={!ready} aria-busy={!ready}>
+    <section className="panel recovery-day" inert={!ready} aria-busy={!ready}>
       <h2>{formatDate(date)}</h2>
       <Form
         reserveRemove
-        saveDisabled={!fieldsChanged && !marksChanged && !dosesChanged}
+        saveDisabled={!dirty}
         submit={async (f) => {
           const sleep = maybeNum(f, 'sleep'), steps = maybeNum(f, 'steps'), note = str(f, 'note')
           const marks = supplements.filter(canMark).map((habit) => {
@@ -195,20 +199,45 @@ const recoveryModes = [
 function RecoveryCharts({ entries, date }: { entries: Recovery[]; date: string }) {
   const [daily, setDaily] = useState(true)
   const registered = useDiary().profile?.diaryStartedOn ?? date
-  const [year, month] = date.split('-').map(Number)
-  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate()
-  const dayEntries = new Map(entries.map((entry) => [entry.date, entry]))
-  const series = (metric: 'sleep' | 'steps'): RecoveryPoint[] => (daily
-    ? Array.from({ length: daysInMonth }, (_, i) => {
-        const key = date.slice(0, 8) + String(i + 1).padStart(2, '0')
-        return { key, label: String(i + 1), description: formatDate(key, true), value: dayEntries.get(key)?.[metric] ?? null }
-      })
-    : Array.from({ length: 12 }, (_, i) => {
-        const firstDay = new Date(Date.UTC(year, month - 12 + i, 1))
+  const { sleep, steps } = useMemo(() => {
+    const [year, month] = date.split('-').map(Number)
+    const result = { sleep: [] as RecoveryPoint[], steps: [] as RecoveryPoint[] }
+    const metrics = ['sleep', 'steps'] as const
+    if (daily) {
+      const dayEntries = new Map(entries.map((entry) => [entry.date, entry]))
+      const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate()
+      for (let day = 1; day <= daysInMonth; day++) {
+        const key = date.slice(0, 8) + String(day).padStart(2, '0')
+        if (key < registered) continue
+        const entry = dayEntries.get(key)
+        const point = { key, label: String(day), description: formatDate(key, true) }
+        for (const metric of metrics) result[metric].push({ ...point, value: entry?.[metric] ?? null })
+      }
+    } else {
+      const months = new Map<string, { sleep: number[]; steps: number[] }>()
+      for (const entry of entries) {
+        const key = entry.date.slice(0, 7)
+        let values = months.get(key)
+        if (!values) {
+          values = { sleep: [], steps: [] }
+          months.set(key, values)
+        }
+        for (const metric of metrics) {
+          const value = entry[metric]
+          if (value !== null) values[metric].push(value)
+        }
+      }
+      for (let offset = 11; offset >= 0; offset--) {
+        const firstDay = new Date(Date.UTC(year, month - 1 - offset, 1))
         const key = firstDay.toISOString().slice(0, 7)
-        const values = entries.flatMap((row) => row.date.startsWith(key) && row[metric] !== null ? [row[metric]] : [])
-        return { key, label: monthLabel.format(firstDay), description: fullMonthLabel.format(firstDay), value: median(values) }
-      })).filter(({ key }) => key >= (daily ? registered : registered.slice(0, 7)))
+        if (key < registered.slice(0, 7)) continue
+        const point = { key, label: monthLabel.format(firstDay), description: fullMonthLabel.format(firstDay) }
+        const values = months.get(key)
+        for (const metric of metrics) result[metric].push({ ...point, value: values ? median(values[metric]) : null })
+      }
+    }
+    return result
+  }, [daily, date, entries, registered])
   return (
     <section className="recovery-charts">
       <div className="page-top">
@@ -222,8 +251,8 @@ function RecoveryCharts({ entries, date }: { entries: Recovery[]; date: string }
         </div>
       </div>
       <div className="columns recovery-graphs">
-        <RecoveryGraph label="Сон" points={series('sleep')} unit="ч." daily={daily} />
-        <RecoveryGraph label="Шаги" points={series('steps')} unit="шт." daily={daily} />
+        <RecoveryGraph label="Сон" points={sleep} unit="ч." daily={daily} />
+        <RecoveryGraph label="Шаги" points={steps} unit="шт." daily={daily} />
       </div>
     </section>
   )
@@ -232,8 +261,10 @@ function RecoveryCharts({ entries, date }: { entries: Recovery[]; date: string }
 export function RecoveryPage() {
   const d = useDiary(),
     [params, setParams] = useSearchParams()
-  const raw = params.get('date') ?? '',
-    date = isDate(raw) && raw >= (d.profile?.diaryStartedOn ?? d.today) ? raw : d.today
+  const [draftDate, setDraftDate] = useState<string>()
+  const raw = params.get('date') ?? ''
+  const hasDate = isDate(raw) && raw >= (d.profile?.diaryStartedOn ?? d.today)
+  const date = hasDate ? raw : (isDesktop ? draftDate : undefined) ?? d.today
   const { ready } = useStore()
   const [loadedDate, setLoadedDate] = useState(date)
   if (ready && loadedDate !== date) setLoadedDate(date)
@@ -245,7 +276,7 @@ export function RecoveryPage() {
   const editSupplement = (habit: Habit, anchor: HTMLElement) => setEdit({ habit, anchor })
   return (
     <>
-      <Link className="back" to={'/?date=' + date}>
+      <Link className="back" to={isDesktop && !hasDate ? '/' : '/?date=' + date}>
         ← Дневник
       </Link>
       <h1>Восстановление</h1>
@@ -255,9 +286,12 @@ export function RecoveryPage() {
           today={d.today}
           min={d.profile?.diaryStartedOn ?? undefined}
           marked={new Set([...d.recovery, ...d.supplementOverrides].map((r) => r.date))}
-          onSelect={(date) => setParams({ date })}
+          onSelect={(date) => {
+            if (date !== dataDate) setDraftDate(undefined)
+            setParams(isDesktop && date === d.today ? {} : { date })
+          }}
         />
-        <Day key={dataDate} date={dataDate} ready={ready} />
+        <Day key={dataDate} date={dataDate} ready={ready} onDraft={setDraftDate} />
       </div>
       <section>
         <div className="page-top">

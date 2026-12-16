@@ -19,6 +19,9 @@ const migrations = [
   ['0011_training_duration_and_note_time.sql'],
   ['0012_program_catalog_and_note_marks.sql'],
   ['0013_program_switch_dates.sql'],
+  ['0014_accessory_routine.sql'],
+  ['0015_accessory_label.sql'],
+  ['0016_extras_label.sql'],
 ]
 
 export function openDiary(path: string, folder: URL) {

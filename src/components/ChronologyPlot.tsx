@@ -89,8 +89,8 @@ export const ChronologyPlot = memo(function ChronologyPlot({ slots, step, offset
     <svg className="chronology-plot" aria-hidden="true" style={{ left: offset }} width={width} height="236">
       <defs>
         <linearGradient id={gradient} x2="0" y2="1">
-          <stop stopColor="var(--blue)" stopOpacity=".14" />
-          <stop offset="1" stopColor="var(--blue)" stopOpacity="0" />
+          <stop stopColor="var(--chart-primary)" stopOpacity=".14" />
+          <stop offset="1" stopColor="var(--chart-primary)" stopOpacity="0" />
         </linearGradient>
       </defs>
       <path className="chronology-guides" d={slots.map(({ index }) =>

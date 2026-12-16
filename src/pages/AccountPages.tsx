@@ -70,7 +70,8 @@ export function ProfileForm() {
   const id = useIdForEntry()
   const navigate = useNavigate()
   const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone
-  const today = zonedDate(localZone)
+  const { localToday } = useStore()
+  const today = isDesktop ? localToday : zonedDate(localZone)
   const zones = [...new Set([localZone, 'UTC', ...Intl.supportedValuesOf('timeZone')])]
   return (
     <section className="narrow">

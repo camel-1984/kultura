@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { isDesktop } from '../store'
 import { scaleIndex, scaleStart, type ChronologyScale } from './chronologyData'
 
 const steps = { day: 66, week: 92, month: 106 }
@@ -15,7 +16,9 @@ export function useChronologyMotion(scale: ChronologyScale, start: number, end: 
   const [targetDay, setTargetDay] = useState<number | null>(null)
   const destination = useRef<Destination | null>(null)
   const veil = useRef<Animation | null>(null)
-  const date = clamp(selection, start, end)
+  const previousEnd = useRef(end)
+  const followToday = isDesktop && selection === previousEnd.current && targetDay === null
+  const date = clamp(followToday ? end : selection, start, end)
   const exactDate = useRef(date)
   exactDate.current = date
   const firstIndex = scaleIndex(scale, start)
@@ -121,6 +124,10 @@ export function useChronologyMotion(scale: ChronologyScale, start: number, end: 
 
   useLayoutEffect(() => {
     const selected = exactDate.current
+    if (previousEnd.current !== end) {
+      previousEnd.current = end
+      setSelection(selected)
+    }
     destination.current = null
     veil.current?.cancel()
     veil.current = null

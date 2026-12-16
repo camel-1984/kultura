@@ -1,4 +1,15 @@
 :root {
+  --training-color-0: #967200;
+  --training-color-1: #177a9a;
+  --training-color-2: #b52e38;
+  --training-color-3: #347348;
+  --training-color-4: #7544a4;
+  --training-color-5: #a13a86;
+  --training-color-6: #247b70;
+  --training-color-7: #ac581c;
+  --training-color-10: #3855b5;
+  --training-color-extras-tint: #5b6c83;
+  --training-color-archive: #777874;
   --ink: #18232d;
   --blue: #234576;
   --red: #a43932;
@@ -9,6 +20,22 @@
   --line: #d2d4cc;
   --muted: #59626b;
   --selected: #dbe5ef;
+  --action-fill: var(--blue);
+  --active-fill: var(--accent-red);
+  --on-action: #fff;
+  --on-nutrition-mark: var(--card);
+  --field-bg: #fff;
+  --field-line: var(--mantine-color-gray-4);
+  --text-hover: #e8eae4;
+  --selected-text: #19385e;
+  --danger-fill: var(--red);
+  --danger-hover: #8f302a;
+  --danger-accent: var(--accent-red);
+  --on-danger: #fff;
+  --menu-shadow: #18232d24;
+  --chart-primary: var(--blue);
+  --chart-selected: var(--red);
+  --skeleton-bg: color-mix(in srgb, var(--blue) 12%, var(--paper));
 }
 * {
   box-sizing: border-box;
@@ -112,11 +139,11 @@ select {
   visibility: hidden;
 }
 .text-action:hover {
-  background: #e8eae4;
+  background: var(--text-hover);
 }
 .switcher [aria-pressed='true'] {
   background: var(--selected);
-  color: #19385e;
+  color: var(--selected-text);
   font-weight: 700;
 }
 main.container {
@@ -317,9 +344,9 @@ small {
 .workout-rating-options button {
   inline-size: 2.5rem;
   aspect-ratio: 1;
-  border: 1px solid var(--mantine-color-gray-4);
+  border: 1px solid var(--field-line);
   border-radius: 0.375rem;
-  background: var(--mantine-color-white);
+  background: var(--field-bg);
   color: var(--blue);
   cursor: pointer;
 }
@@ -327,9 +354,9 @@ small {
   background: var(--selected);
 }
 .workout-rating-options button[aria-pressed='true'] {
-  background: var(--blue);
-  border-color: var(--blue);
-  color: var(--mantine-color-white);
+  background: var(--action-fill);
+  border-color: var(--action-fill);
+  color: var(--on-action);
 }
 .pair {
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -347,15 +374,16 @@ small {
 }
 .form-actions .delete-button {
   margin-inline-start: auto;
-  --button-bg: var(--red);
-  --button-hover: #8f302a;
-  --button-color: white;
-  --button-bd: 1px solid #8f302a;
+  --button-bg: var(--danger-fill);
+  --button-hover: var(--danger-hover);
+  --button-color: var(--on-danger);
+  --button-bd: 1px solid var(--danger-hover);
 }
-.form-actions .delete-button[data-accent='true'] {
-  --button-bg: var(--accent-red);
-  --button-hover: var(--accent-red);
-  --button-bd: 1px solid var(--accent-red);
+.form-actions .delete-button[data-accent='true'],
+:root:not([data-kultura-appearance='alternative']) .recovery-day .form-actions .delete-button {
+  --button-bg: var(--danger-accent);
+  --button-hover: var(--danger-accent);
+  --button-bd: 1px solid var(--danger-accent);
 }
 .filters {
   align-items: flex-end;
@@ -442,8 +470,8 @@ small {
   background: var(--selected);
 }
 .calendar-day[aria-pressed='true'] {
-  background: var(--blue);
-  color: white;
+  background: var(--action-fill);
+  color: var(--on-action);
   font-weight: 600;
 }
 .calendar-day span {
@@ -983,9 +1011,9 @@ small {
 }
 .nutrition-day[aria-pressed='true'] .nutrition-mark,
 .nutrition-day[data-complete='true'] .nutrition-mark {
-  border-color: var(--blue);
-  background: var(--blue);
-  color: var(--card);
+  border-color: var(--action-fill);
+  background: var(--action-fill);
+  color: var(--on-nutrition-mark);
 }
 .nutrition-day[aria-current='date'] .nutrition-mark {
   border-color: var(--blue);
@@ -1039,7 +1067,7 @@ small {
   border: 1px solid var(--line);
   border-radius: 0.45rem;
   color: var(--blue);
-  background: #fff;
+  background: var(--field-bg);
   font-size: 0.86rem;
   font-weight: 650;
   text-decoration: none;
@@ -1173,7 +1201,10 @@ small {
 .month-value {
   flex: 1;
   min-width: 0;
+  overflow: hidden;
   text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .record-times {
   position: relative;
@@ -1202,7 +1233,7 @@ small {
   display: block;
   max-inline-size: 100%;
   border-radius: 0.375rem;
-  background: color-mix(in srgb, var(--blue) 12%, var(--paper));
+  background: var(--skeleton-bg);
 }
 .nutrition-mark.skeleton-block {
   border-color: transparent;
@@ -1298,26 +1329,26 @@ section:has(> .archive-panel) > .rows li:last-child {
   opacity: 0.55;
 }
 .chart-selection {
-  stroke: var(--blue);
+  stroke: var(--chart-primary);
   stroke-dasharray: 3 4;
   opacity: 0.6;
 }
 .chart-line {
   fill: none;
-  stroke: var(--blue);
+  stroke: var(--chart-primary);
   stroke-width: 3;
   stroke-linecap: round;
 }
 .chart-point {
   fill: var(--card);
-  stroke: var(--blue);
+  stroke: var(--chart-primary);
   stroke-width: 2;
 }
 .chart-point.weight-dot {
-  stroke: var(--red);
+  stroke: var(--chart-selected);
 }
 .chart-point[data-active='true'] {
-  stroke: var(--red);
+  stroke: var(--chart-selected);
   stroke-width: 3;
 }
 .recovery-bar {
@@ -1327,10 +1358,10 @@ section:has(> .archive-panel) > .rows li:last-child {
   fill: transparent;
 }
 .recovery-bar-fill {
-  fill: var(--blue);
+  fill: var(--chart-primary);
 }
 .recovery-bar[aria-pressed='true'] .recovery-bar-fill {
-  fill: var(--red);
+  fill: var(--chart-selected);
 }
 
 .nav-list a:hover:not([aria-current='page'], .sub-active) {
@@ -1339,8 +1370,8 @@ section:has(> .archive-panel) > .rows li:last-child {
 .nav-list a[aria-current='page'],
 .nav-list a.sub-active,
 .history-periods button[aria-pressed='true'] {
-  color: #fff;
-  background: var(--accent-red);
+  color: var(--on-action);
+  background: var(--active-fill);
   font-weight: 700;
 }
 .note-card[data-marked='true'] {
@@ -1379,11 +1410,21 @@ section:has(> .archive-panel) > .rows li:last-child {
   justify-content: space-between;
   align-items: baseline;
   gap: 0.6rem;
-  padding: 0.6rem 0.25rem 0.6rem 0.65rem;
-  border-inline-start: 3px solid var(--accent-red);
+  position: relative;
+  padding: 0.6rem 0.25rem;
+  padding-inline-start: calc(0.65rem + 3px);
   border-block-end: 1px solid var(--line);
   color: var(--ink);
   text-decoration: none;
+}
+.training-entry::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 3px;
+  pointer-events: none;
+  background: var(--training-activity-mark, var(--accent-red));
 }
 .training-entry:hover {
   text-decoration: none;
@@ -1511,7 +1552,7 @@ section:has(> .archive-panel) > .rows li:last-child {
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: 0.55rem;
-  box-shadow: 0 8px 24px #18232d24;
+  box-shadow: 0 8px 24px var(--menu-shadow);
 }
 .picker-option {
   padding: 0.55rem 0.7rem;
@@ -1531,4 +1572,8 @@ section:has(> .archive-panel) > .rows li:last-child {
 .picker-option svg {
   color: var(--accent-red);
   opacity: 1;
+}
+
+.training-statistics-link:hover {
+  text-decoration: none;
 }

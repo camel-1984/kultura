@@ -77,6 +77,14 @@ export function ProgressResultsSkeleton() {
 }
 
 export function PageSkeleton({ pathname }: { pathname: string }) {
+  if (/^\/programs\/statistics\/?$/.test(pathname)) {
+    return (
+      <LoadingRegion label="Загрузка статистики тренировок" className="page-skeleton">
+        <SkeletonHeading back />
+        <SkeletonPanel height={220} />
+      </LoadingRegion>
+    )
+  }
   const program = /^\/programs\/([^/]+)\/?$/.exec(pathname)?.[1]
   if (program) {
     const paired = program === 'upper-lower'

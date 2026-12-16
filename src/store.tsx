@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 import type { Change } from '../server/validation'
-import type { ChronologySlice, State } from './domain'
+import { zonedDate, type ChronologySlice, type State, type TrainingStatisticsGroup } from './domain'
 import { createChronologyCache } from './chronologyCache'
 import { dateValue, isDate, parseDate } from './dates'
 
@@ -16,13 +16,13 @@ class ApiError extends Error {
     super(message)
   }
 }
-export async function api<T>(url: string, body?: unknown): Promise<T> {
+export async function api<T>(url: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   let response: Response
   try {
     response = await fetch(
       '/api/' + url,
       body === undefined
-        ? { cache: 'no-store' }
+        ? { cache: 'no-store', signal }
         : {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-Kultura-Request': '1' },
@@ -75,16 +75,42 @@ function requestQuery(path: string, search: string, today: string, registered?: 
   if (path === '/nutrition') params.set('nutrition', '1')
   const program = path.match(/^\/programs\/([^/]+)$/)?.[1]
   const version = new URLSearchParams(search).get('version')
-  if (program) params.set('program', program)
+  if (program && !(isDesktop && path === '/programs/statistics')) params.set('program', program)
   if (program && version && /^[0-9a-f-]{36}$/i.test(version)) params.set('version', version)
   return params.toString()
 }
+function createTrainingStatisticsCache() {
+  type History = TrainingStatisticsGroup[]
+  let entry: { revision: number; request: Promise<History>; data?: History } | undefined
+  return {
+    get(revision: number) {
+      return entry?.revision === revision ? entry.data : undefined
+    },
+    load(revision: number) {
+      if (entry?.revision === revision) return entry.request
+      const request = api<History>('training-statistics').then((data) => {
+        if (entry?.request === request) entry.data = data
+        return data
+      }, (error: unknown) => {
+        if (entry?.request === request) entry = undefined
+        throw error
+      })
+      entry = { revision, request }
+      return request
+    },
+    clear() {
+      entry = undefined
+    },
+  }
+}
 type Store = {
   chronology: ReturnType<typeof createChronologyCache>
+  trainingStatistics: ReturnType<typeof createTrainingStatisticsCache>
   getRevision: () => number
   programDrafts: Record<string, Record<string, string>>
   updateProgramDraft: (programId: string, update: (days: Record<string, string>) => Record<string, string>) => void
   data: State | null
+  localToday: string
   ready: boolean
   canRegister: boolean
   error: string
@@ -100,7 +126,9 @@ export function Provider({ children }: { children: ReactNode }) {
   const [view, setView] = useState(() => ({ latest: null as State | null, pages: new Map<string, State>() }))
   const [chronology] = useState(() => createChronologyCache((from, to) =>
     api<ChronologySlice>('chronology?' + new URLSearchParams({ from, to }))))
+  const [trainingStatistics] = useState(createTrainingStatisticsCache)
   const [programDrafts, setProgramDrafts] = useState<Store['programDrafts']>({})
+  const [localToday, setLocalToday] = useState(() => dateValue(new Date()))
   const [ready, setReady] = useState(false)
   const [canRegister, setCanRegister] = useState(false)
   const [error, setError] = useState('')
@@ -108,13 +136,14 @@ export function Provider({ children }: { children: ReactNode }) {
   const here = useRef(location)
   here.current = location
   const snapshot = useRef<Pick<State, 'today' | 'revision'> & { registered?: string | null } | null>(null)
-  const pending = useRef<{ query: string; request: Promise<void> } | null>(null)
+  const pending = useRef<{ query: string; request: Promise<void>; controller: AbortController } | null>(null)
   const clearDiary = useCallback(() => {
     snapshot.current = null
     chronology.reset(null)
+    trainingStatistics.clear()
     setProgramDrafts({})
     setView((current) => current.latest ? { latest: null, pages: new Map() } : current)
-  }, [chronology])
+  }, [chronology, trainingStatistics])
   const refresh = useCallback((force = true) => {
     const { pathname, search } = here.current
     const guessed = snapshot.current?.today ?? dateValue(new Date())
@@ -122,23 +151,28 @@ export function Provider({ children }: { children: ReactNode }) {
     if (!force && pending.current?.query === requested) return pending.current.request
 
     const run = ++seq.current
+    pending.current?.controller.abort()
+    const controller = new AbortController()
+    const read = <T,>(url: string) => api<T>(url, undefined, controller.signal)
     setError('')
     const request = (async () => {
       try {
-        const session = snapshot.current ? { signedIn: true }
-          : await api<{ signedIn: boolean; canRegister?: boolean }>('session')
+        const bootstrap = isDesktop && pathname === '/' && !search
+        const session: { signedIn: boolean; canRegister?: boolean; state?: State } =
+          snapshot.current ? { signedIn: true } : await read(bootstrap ? 'bootstrap' : 'session')
         if (run !== seq.current) return
         setCanRegister(Boolean(session.canRegister))
         if (session.signedIn) {
           let query = requested
-          let next = await api<State>('state?' + query)
+          let next = session.state ?? await read<State>('state?' + query)
           if (run !== seq.current) return
           const actual = requestQuery(pathname, search, next.today, next.profile?.diaryStartedOn)
           if (query !== actual) {
             query = actual
-            next = await api<State>('state?' + query)
+            if (!session.state) next = await read<State>('state?' + query)
             if (run !== seq.current) return
           }
+          if (snapshot.current?.revision !== next.revision) trainingStatistics.clear()
           if (snapshot.current?.revision !== next.revision || snapshot.current.today !== next.today) {
             chronology.reset(next.revision)
           }
@@ -175,9 +209,9 @@ export function Provider({ children }: { children: ReactNode }) {
         if (run === seq.current) pending.current = null
       }
     })()
-    pending.current = { query: requested, request }
+    pending.current = { query: requested, request, controller }
     return request
-  }, [chronology, clearDiary])
+  }, [chronology, clearDiary, trainingStatistics])
   const query = requestQuery(location.pathname, location.search, view.latest?.today ?? dateValue(new Date()), view.latest?.profile?.diaryStartedOn)
   const cached = view.pages.get(query)
   const data = cached ?? view.latest
@@ -197,6 +231,21 @@ export function Provider({ children }: { children: ReactNode }) {
       document.removeEventListener('visibilitychange', update)
     }
   }, [refresh])
+  const zone = view.latest?.profile?.zone
+  useEffect(() => {
+    if (!isDesktop) return
+    let timer: number
+    function checkDate() {
+      const now = new Date()
+      if (!zone) setLocalToday(dateValue(now))
+      else if (snapshot.current && zonedDate(zone, now) !== snapshot.current.today) {
+        void refresh().catch(() => {})
+      }
+      timer = window.setTimeout(checkDate, 60_000 - now.getTime() % 60_000)
+    }
+    checkDate()
+    return () => window.clearTimeout(timer)
+  }, [zone, refresh])
   async function change(change: Change, requestId: string, revision: number) {
     try {
       await api('changes', { change, requestId, revision })
@@ -209,6 +258,7 @@ export function Provider({ children }: { children: ReactNode }) {
   async function logout() {
     await api('logout', {})
     ++seq.current
+    pending.current?.controller.abort()
     pending.current = null
     clearDiary()
     setError('')
@@ -218,6 +268,7 @@ export function Provider({ children }: { children: ReactNode }) {
       value={{
         canRegister,
         chronology,
+        trainingStatistics,
         getRevision: () => snapshot.current?.revision ?? 0,
         programDrafts,
         updateProgramDraft: (programId, update) => setProgramDrafts((current) => ({
@@ -225,6 +276,7 @@ export function Provider({ children }: { children: ReactNode }) {
           [programId]: update(current[programId] ?? {}),
         })),
         data,
+        localToday,
         ready: ready && (!data || Boolean(cached)),
         error,
         refresh,

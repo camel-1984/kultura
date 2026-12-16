@@ -4,6 +4,7 @@ import { dayNumber, dayString } from '../shared/calendar.js'
 import { normalizePlan } from '../shared/programText.js'
 import { chronologyInsights, chronologyWindow } from './chronology.js'
 import {
+  ACCESSORY_ROUTINE_ID,
   supplementArchived,
   zonedDate,
   type ChronologySlice,
@@ -46,6 +47,7 @@ async function dailyEntries(cx: Connection, owner: string, range: DailyRange, {
     table<Diary['workouts'][number]>('workouts',
       sql`id,CAST(date AS text) date,"createdAt","dayId","versionId",rating,note`, byTime,
       carry ? sql`(${timeRange} OR t.id=(SELECT id FROM workouts WHERE owner=${owner} AND date<${range.from}
+        AND "dayId"<>${ACCESSORY_ROUTINE_ID}
         ORDER BY date DESC,"createdAt" DESC,id DESC LIMIT 1))` : timeRange),
     rows<Omit<Diary['measurements'][number], 'values'> & { metric: Metric | null; value: number | null }>(
       cx, sql`SELECT t.id,CAST(t.date AS text) date,t."createdAt",t.note,v.metric,v.value
@@ -185,7 +187,8 @@ export async function state(cx: Connection, owner: string, range?: StateRange): 
       from: month + '-01',
       to: new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).toISOString().slice(0, 10),
     }),
-    rows<Program>(cx, sql`SELECT id,name,hidden FROM program_templates ORDER BY CASE id WHEN 'ppl' THEN 1 WHEN 'full-body' THEN 2 ELSE 3 END`),
+    rows<Program>(cx, sql`SELECT id,name,hidden FROM program_templates WHERE id<>${ACCESSORY_ROUTINE_ID}
+      ORDER BY CASE id WHEN 'ppl' THEN 1 WHEN 'full-body' THEN 2 ELSE 3 END`),
     rows<ProgramDay>(cx, sql`SELECT * FROM program_template_days ORDER BY "order",id`),
     rows<{ id: Stage }>(cx, sql`SELECT id FROM stage_types ORDER BY CASE id WHEN 'gain' THEN 1 WHEN 'maintenance' THEN 2 ELSE 3 END`),
     rows<{ id: string; first: number; last: number }>(cx, sql`
@@ -203,16 +206,17 @@ export async function state(cx: Connection, owner: string, range?: StateRange): 
       WHERE m.owner=${owner} AND m.date<=${today} AND v.metric='weight'
       ORDER BY m.date DESC,m."createdAt" DESC,m.id DESC LIMIT 1`),
     range?.nutrition ? nutritionDays(cx, owner, sql`date<=${today}`) : [],
-    range?.training ? rows<{ date: string; name: string }>(cx,
-      sql`SELECT CAST(w.date AS text) date,d.name FROM workouts w JOIN program_template_days d ON d.id=w."dayId"
+    range?.training ? rows<{ date: string; programId: string; dayId: string; name: string }>(cx,
+      sql`SELECT CAST(w.date AS text) date, w."programId", w."dayId", d.name
+        FROM workouts w JOIN program_template_days d ON d."programId"=w."programId" AND d.id=w."dayId"
         WHERE w.owner=${owner} AND w.date<=${today} ORDER BY w.date,w."createdAt",w.id`) : [],
     range?.chronology ? chronologyStart(cx, owner, today) : undefined,
     range?.notes ? readNotes(cx, owner) : undefined,
   ])
-  const trainingNames: State['trainingNames'] = {}
-  for (const { date, name } of training) {
-    const names = trainingNames[date] ??= []
-    if (!names.includes(name)) names.push(name)
+  const trainingActivity: State['trainingActivity'] = {}
+  for (const { date, ...day } of training) {
+    const days = trainingActivity[date] ??= []
+    if (!days.some(({ programId, dayId }) => programId === day.programId && dayId === day.dayId)) days.push(day)
   }
   return {
     ...diary,
@@ -226,7 +230,7 @@ export async function state(cx: Connection, owner: string, range?: StateRange): 
     options: options.map((x) => x.id),
     stageWeights: Object.fromEntries(weights.map((w) => [w.id, { first: w.first, last: w.last }])),
     nutritionDays: nutrition.map(({ date }) => date),
-    trainingNames,
+    trainingActivity,
     ...(firstDay ? { chronologyStart: firstDay } : {}),
     ...(notes ? { notes } : {}),
   }

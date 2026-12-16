@@ -1,5 +1,6 @@
 import { EditButton } from '../components/EditButton'
 import { useLayoutEffect, useRef, useState } from 'react'
+import { progressScreen } from '../trainingScreens'
 import { Button } from '@mantine/core'
 import { Link, useSearchParams } from 'react-router-dom'
 import { DiaryHistory } from '../components/DiaryHistory'
@@ -7,8 +8,8 @@ import { Calendar } from '../components/Calendar'
 import { EntryDisclosure } from '../components/EntryDisclosure'
 import { EntryEditor } from '../components/DiaryForms'
 import { formatDate, formatNumber, includesDate, isDate } from '../dates'
-import { stageLabels, metrics, type Measurement, type Metric, type Workout } from '../domain'
-import { useDiary, useStore } from '../store'
+import { ACCESSORY_ROUTINE_ID, stageLabels, metrics, type Measurement, type Metric, type Workout } from '../domain'
+import { isDesktop, useDiary, useStore } from '../store'
 
 function formatValues(entry: Measurement) {
   return (Object.keys(metrics) as Metric[])
@@ -48,13 +49,14 @@ function workoutInitials(name: string) {
   return (name.match(/[\p{L}\p{N}]+|[&/]/gu) ?? [])
     .map((part) => [...part][0].toLocaleUpperCase()).join(' ')
 }
-type Editor = { kind: 'workout' | 'measurement'; entry?: Workout | Measurement; anchor: HTMLElement }
+type Editor = { kind: 'workout' | 'measurement'; entry?: Workout | Measurement; date: string; anchor: HTMLElement }
 export function JournalPage() {
   const data = useDiary()
   const [params, setParams] = useSearchParams()
   const requested = params.get('date') ?? ''
   const registered = data.profile?.diaryStartedOn ?? data.today
-  const selectedDate = isDate(requested) && requested >= registered ? requested : data.today
+  const hasDate = isDate(requested) && requested >= registered
+  const selectedDate = hasDate ? requested : data.today
   const { ready } = useStore()
   const [loadedDate, setLoadedDate] = useState(selectedDate)
   if (ready && loadedDate !== selectedDate) setLoadedDate(selectedDate)
@@ -66,10 +68,13 @@ export function JournalPage() {
   const workouts = data.workouts.filter(({ date }) => date >= registered).reverse(),
     measures = data.measurements.filter(({ date }) => date >= registered).reverse()
   const dayName = (e: Workout) => data.days.find((d) => d.id === e.dayId)?.name ?? ''
-  const currentWorkout = workouts.find((w) => w.date <= date)
+  const currentWorkout = workouts.find((w) => w.date <= date && w.dayId !== ACCESSORY_ROUTINE_ID)
   const currentWeight = measures.find((m) => m.date <= date && m.values.weight !== undefined)
   const dayWorkouts = workouts.filter((w) => w.date === date),
     dayMeasures = measures.filter((m) => m.date === date)
+  const hasAccessoryOption = data.days.some((day) => day.id === ACCESSORY_ROUTINE_ID)
+  const workoutSlotsFilled = dayWorkouts.some((w) => w.dayId !== ACCESSORY_ROUTINE_ID) &&
+    (!hasAccessoryOption || dayWorkouts.some((w) => w.dayId === ACCESSORY_ROUTINE_ID))
   const month = date.slice(0, 7)
   const dates = [
     ...new Set(
@@ -90,10 +95,12 @@ export function JournalPage() {
       <div className="page-top">
         <h1>Дневник</h1>
         <div className="actions journal-actions">
-          <Button component={Link} variant="default" to="/progress">
+          <Button component={Link} variant="default" to="/progress"
+            onPointerEnter={isDesktop ? progressScreen.preload : undefined}
+            onFocus={isDesktop ? progressScreen.preload : undefined}>
             Прогресс
           </Button>
-          <Button component={Link} variant="default" to={'/recovery?date=' + date}>
+          <Button component={Link} variant="default" to={isDesktop && !hasDate ? '/recovery' : '/recovery?date=' + date}>
             Восстановление
           </Button>
         </div>
@@ -153,8 +160,9 @@ export function JournalPage() {
             inert={histories[kind] !== true}
           >
             <div className="weight-clip">
-              <DiaryHistory kind={kind} to={date} through={date > data.today ? date : data.today}
-                revision={data.revision} started={histories[kind] !== undefined} />
+              {histories[kind] !== undefined && (
+                <DiaryHistory kind={kind} to={date} through={date > data.today ? date : data.today} revision={data.revision} />
+              )}
             </div>
           </div>
         ))}
@@ -165,16 +173,16 @@ export function JournalPage() {
           min={registered}
           date={selectedDate}
           marked={new Set(dates)}
-          onSelect={(date) => setParams({ date })}
+          onSelect={(date) => setParams(isDesktop && date === data.today ? {} : { date })}
         />
         <section className="panel" inert={!ready} aria-busy={!ready}>
           <h2>Записи за {formatDate(date, true)}</h2>
           <div className="actions">
-            <Button variant="default" disabled={dayWorkouts.length > 0}
-              onClick={(e) => setEditor({ kind: 'workout', anchor: e.currentTarget })}>Отметить тренировку</Button>
+            <Button variant="default" disabled={workoutSlotsFilled}
+              onClick={(e) => setEditor({ kind: 'workout', date, anchor: e.currentTarget })}>Отметить тренировку</Button>
             <Button variant="default"
               disabled={dayMeasures.some((m) => m.values.weight !== undefined) && dayMeasures.some((m) => m.values.weight === undefined)}
-              onClick={(e) => setEditor({ kind: 'measurement', anchor: e.currentTarget })}>
+              onClick={(e) => setEditor({ kind: 'measurement', date, anchor: e.currentTarget })}>
               Добавить замер
             </Button>
           </div>
@@ -191,7 +199,7 @@ export function JournalPage() {
                       ? <EntryDisclosure label={dayName(w) + rating}><p className="entry-note">{w.note}</p></EntryDisclosure>
                       : <><strong>{dayName(w)}</strong>{rating}</>}
                   </div>
-                  <EditButton onClick={(e) => setEditor({ kind: 'workout', entry: w, anchor: e.currentTarget })} />
+                  <EditButton onClick={(e) => setEditor({ kind: 'workout', entry: w, date, anchor: e.currentTarget })} />
                 </li>
               )
             })}
@@ -209,7 +217,7 @@ export function JournalPage() {
                     </EntryDisclosure>
                   )}
                 </div>
-                <EditButton onClick={(e) => setEditor({ kind: 'measurement', entry: m, anchor: e.currentTarget })} />
+                <EditButton onClick={(e) => setEditor({ kind: 'measurement', entry: m, date, anchor: e.currentTarget })} />
               </li>
             ))}
           </ul>
@@ -221,32 +229,39 @@ export function JournalPage() {
           <p className="empty">В этом месяце записей нет.</p>
         ) : (
           <ul className="rows">
-            {dates.map((d) => (
-              <li key={d}>
-                <time dateTime={d}>{formatDate(d, true)}</time>
-                <strong className="month-value">
-                  {[
-                    ...workouts.filter((w) => w.date === d).map(dayName),
-                    ...measures
-                      .filter((m) => m.date === d)
-                      .map((m) =>
-                        m.values.weight === undefined ? 'Обхваты' : formatNumber(m.values.weight) + ' кг',
-                      ),
-                  ].join(' · ')}
-                </strong>
-              </li>
-            ))}
+            {dates.map((d) => {
+              const entries = [
+                ...workouts.filter((w) => w.date === d).map((w) => {
+                  const label = dayName(w)
+                  const short = label.length > 14 ? workoutInitials(label) || label : label
+                  return { label, short }
+                }),
+                ...measures.filter((m) => m.date === d).map((m) => {
+                  const label = m.values.weight === undefined ? 'Обхваты' : formatNumber(m.values.weight) + '\u00a0кг'
+                  return { label, short: label }
+                }),
+              ]
+              const full = entries.map(({ label }) => label).join(' · ')
+              const compact = entries.length > 1 && full.length > 32
+              return (
+                <li key={d}>
+                  <time dateTime={d}>{formatDate(d, true)}</time>
+                  <strong className="month-value" title={full}>
+                    {compact ? entries.map(({ short }) => short).join(' · ') : full}
+                  </strong>
+                </li>
+              )
+            })}
           </ul>
         )}
       </section>
       {editor && (
         <EntryEditor
           {...editor}
-          date={date}
           close={() => setEditor(undefined)}
           done={(date) => {
             setEditor(undefined)
-            setParams({ date })
+            setParams(isDesktop && date === data.today ? {} : { date })
           }}
         />
       )}

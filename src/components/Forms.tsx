@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Button, Modal, TextInput } from '@mantine/core'
 import { formatInputDate, maskInputDate, parseInputDate } from '../dates'
 const formControl = 'input:not([type=hidden]), textarea, select'
@@ -250,11 +250,13 @@ export function Dialog({
   anchor,
   close,
   children,
+  overlayShortcut,
 }: {
   title: ReactNode
   anchor: HTMLElement
   close: () => void
   children: ReactNode
+  overlayShortcut?: RefObject<HTMLButtonElement | null>
 }) {
   const [body, setBody] = useState<HTMLDivElement | null>(null)
   const [position, setPosition] = useState<{ top: number; left: number; maxHeight: number }>()
@@ -280,18 +282,35 @@ export function Dialog({
     window.addEventListener('resize', place)
     return () => window.removeEventListener('resize', place)
   }, [anchor, body])
+  function closeIfIdle() {
+    if (!body?.querySelector('form[aria-busy="true"]')) close()
+  }
+  function shortcutAt(x: number, y: number) {
+    const button = overlayShortcut?.current
+    const rect = button?.getBoundingClientRect()
+    return rect && x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom ? button : null
+  }
   return (
     <Modal
       opened
       closeOnEscape={false}
+      closeOnClickOutside={!overlayShortcut}
       trapFocus={false}
       returnFocus={false}
-      onClose={() => {
-        if (!body?.querySelector('form[aria-busy="true"]')) close()
-      }}
+      onClose={closeIfIdle}
       title={title}
       closeButtonProps={{ 'aria-label': 'Закрыть' }}
-      overlayProps={{ backgroundOpacity: 0.24 }}
+      overlayProps={{
+        backgroundOpacity: 0.24,
+        onPointerDown: overlayShortcut && ((event) => {
+          if (shortcutAt(event.clientX, event.clientY)) event.preventDefault()
+        }),
+        onClick: overlayShortcut && ((event) => {
+          const button = shortcutAt(event.clientX, event.clientY)
+          if (button) button.click()
+          else closeIfIdle()
+        }),
+      }}
       transitionProps={{ transition: 'fade', duration: 120 }}
       styles={{
         inner: position && {

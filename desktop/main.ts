@@ -1,7 +1,10 @@
-import { app, BrowserWindow, dialog, Menu, net, protocol, session } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, powerMonitor, protocol, session } from 'electron'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { appearanceChannels, appearances } from '../shared/appearance.js'
 import { createLocalApi } from './api.js'
+import { createAppearance } from './appearance.js'
 import { openDiary } from './db.js'
 
 const scheme = 'kultura'
@@ -29,16 +32,21 @@ function isLocalUrl(url: URL) {
   return url.protocol === scheme + ':' && url.host === host && !url.username && !url.password
 }
 
-function openWindow(localSession: Electron.Session) {
+function openWindow(
+  localSession: Electron.Session,
+  appearance: ReturnType<typeof createAppearance>,
+  onAppearanceReady: Map<number, (revision: number) => void>,
+) {
   const window = new BrowserWindow({
     width: 1240,
     height: 890,
     minWidth: 520,
     minHeight: 520,
-    backgroundColor: '#f8f7ef',
+    backgroundColor: appearances[appearance.state.style].windowBackground,
     show: false,
     webPreferences: {
       session: localSession,
+      preload: fileURLToPath(new URL('./appearance-preload.cjs', import.meta.url)),
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
@@ -51,7 +59,23 @@ function openWindow(localSession: Electron.Session) {
   window.webContents.on('will-navigate', (event) => {
     if (!isLocalUrl(new URL(event.url))) event.preventDefault()
   })
-  window.once('ready-to-show', () => window.show())
+  let painted = false
+  let appliedRevision = -1
+  const contentsId = window.webContents.id
+  function showWhenReady() {
+    if (!painted || appliedRevision !== appearance.state.revision) return
+    onAppearanceReady.delete(contentsId)
+    window.show()
+  }
+  onAppearanceReady.set(contentsId, (revision) => {
+    appliedRevision = revision
+    showWhenReady()
+  })
+  window.once('ready-to-show', () => {
+    painted = true
+    showWhenReady()
+  })
+  window.once('closed', () => onAppearanceReady.delete(contentsId))
   void window.loadURL(appOrigin + '/').catch(() => {
     dialog.showErrorBox('Культура', 'Не удалось открыть окно приложения.')
     app.quit()
@@ -60,6 +84,32 @@ function openWindow(localSession: Electron.Session) {
 
 async function start() {
   await app.whenReady()
+  const isAppearanceFrame = (frame: Electron.WebFrameMain | null) =>
+    frame && URL.canParse(frame.url) && isLocalUrl(new URL(frame.url))
+  const onAppearanceReady = new Map<number, (revision: number) => void>()
+  const appearance = createAppearance(() => nativeTheme.shouldUseDarkColors ? 'alternative' : 'classic', (state) => {
+    for (const window of BrowserWindow.getAllWindows()) {
+      window.setBackgroundColor(appearances[state.style].windowBackground)
+      if (isAppearanceFrame(window.webContents.mainFrame)) window.webContents.send(appearanceChannels.change, state)
+    }
+  })
+  const isAppearanceSender = (event: Electron.IpcMainEvent) =>
+    event.senderFrame === event.sender.mainFrame && isAppearanceFrame(event.senderFrame)
+  ipcMain.on(appearanceChannels.snapshot, (event) => {
+    event.returnValue = isAppearanceSender(event) ? appearance.state : null
+  })
+  ipcMain.on(appearanceChannels.ready, (event, revision: number) => {
+    if (isAppearanceSender(event)) onAppearanceReady.get(event.sender.id)?.(revision)
+  })
+  ipcMain.on(appearanceChannels.toggle, (event) => {
+    if (isAppearanceSender(event)) appearance.toggle()
+  })
+  nativeTheme.on('updated', appearance.syncSystemStyle)
+  powerMonitor.on('resume', appearance.syncSystemStyle)
+  app.once('will-quit', () => {
+    nativeTheme.off('updated', appearance.syncSystemStyle)
+    powerMonitor.off('resume', appearance.syncSystemStyle)
+  })
   const db = openDiary(join(app.getPath('userData'), 'diary.sqlite3'), new URL('./migrations/', import.meta.url))
   app.once('will-quit', () => db.close())
 
@@ -112,14 +162,18 @@ async function start() {
       { label: 'Полноэкранный режим', role: 'togglefullscreen', registerAccelerator: false },
     ] },
   ]))
-  app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) openWindow(localSession) })
+  const open = () => openWindow(localSession, appearance, onAppearanceReady)
+  app.on('activate', () => {
+    appearance.syncSystemStyle()
+    if (!BrowserWindow.getAllWindows().length) open()
+  })
   app.on('second-instance', () => {
     const [window] = BrowserWindow.getAllWindows()
-    if (!window) return openWindow(localSession)
+    if (!window) return open()
     if (window.isMinimized()) window.restore()
     window.focus()
   })
-  openWindow(localSession)
+  open()
 }
 
 if (!app.requestSingleInstanceLock()) {

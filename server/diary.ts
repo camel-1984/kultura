@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'
-import type { RatingPoint, WeightPoint } from '../shared/model.js'
+import { ACCESSORY_ROUTINE_ID, type RatingPoint, type WeightPoint } from '../shared/model.js'
 import { assert, first, rows, type Connection } from './data.js'
 import { date, envelope } from './validation.js'
 import { state } from './read.js'
@@ -43,7 +43,7 @@ export function weightHistory(cx: Connection, owner: string, { to }: z.infer<typ
 export function ratingHistory(cx: Connection, owner: string, { to }: z.infer<typeof weightQuery>) {
   return rows<RatingPoint>(cx, sql`
     SELECT id,CAST(date AS text) date,rating FROM workouts
-    WHERE owner=${owner} AND date<=${to} AND rating IS NOT NULL
+    WHERE owner=${owner} AND date<=${to} AND rating IS NOT NULL AND "dayId"<>${ACCESSORY_ROUTINE_ID}
     ORDER BY date,"createdAt",id`)
 }
 

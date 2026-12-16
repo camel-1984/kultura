@@ -32,8 +32,8 @@ const history = {
   },
 }
 
-export function DiaryHistory({ kind, to, through, revision, started }: {
-  kind: HistoryKind; to: string; through: string; revision: number; started: boolean
+export function DiaryHistory({ kind, to, through, revision }: {
+  kind: HistoryKind; to: string; through: string; revision: number
 }) {
   const config = history[kind]
   const registered = useDiary().profile?.diaryStartedOn ?? to
@@ -44,7 +44,6 @@ export function DiaryHistory({ kind, to, through, revision, started }: {
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
   useEffect(() => {
-    if (!started) return
     let active = true
     setError('')
     config.load(through)
@@ -57,7 +56,7 @@ export function DiaryHistory({ kind, to, through, revision, started }: {
     return () => {
       active = false
     }
-  }, [config, through, revision, retry, started])
+  }, [config, through, revision, retry])
   const from = period ? [registered, shiftDate(to, 1 - period)].sort().at(-1)! : registered
   const series = useMemo(() => points?.filter((point) => point.date >= from && point.date <= to), [points, from, to])
   const indexes = useMemo(() => new Map(series?.map((point, index) => [point.id, index])), [series])

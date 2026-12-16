@@ -44,10 +44,15 @@ export function Chronology() {
   useLayoutEffect(() => {
     const outer = summary.current!
     const content = summaryContent.current!
-    const measure = () => outer.style.setProperty('--chronology-summary-size', content.getBoundingClientRect().height + 'px')
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(content)
+    let measured = -1
+    function setHeight(height: number) {
+      if (height === measured) return
+      measured = height
+      outer.style.setProperty('--chronology-summary-size', height + 'px')
+    }
+    setHeight(content.getBoundingClientRect().height)
+    const observer = new ResizeObserver(([entry]) => setHeight(entry.borderBoxSize[0].blockSize))
+    observer.observe(content, { box: 'border-box' })
     return () => observer.disconnect()
   }, [])
 

@@ -5,7 +5,7 @@ import { ProgressResultsSkeleton } from '../components/PageSkeleton'
 import { DayField } from '../components/Forms'
 import { metrics, type Metric } from '../domain'
 import { formatNumber, formatDate } from '../dates'
-import { useDiary, useStore, queryRange } from '../store'
+import { isDesktop, useDiary, useStore, queryRange } from '../store'
 export default function ProgressPage() {
   const d = useDiary(),
     [p, setP] = useSearchParams()
@@ -27,7 +27,7 @@ export default function ProgressPage() {
   const unit = metric === 'weight' ? 'кг' : 'см'
   return (
     <>
-      <Link className="back" to={'/?date=' + to}>
+      <Link className="back" to={isDesktop && !p.has('to') ? '/' : '/?date=' + to}>
         ← Дневник
       </Link>
       <h1>Прогресс</h1>

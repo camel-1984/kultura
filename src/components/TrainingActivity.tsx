@@ -1,20 +1,22 @@
-import { useState } from 'react'
+import { useState, type CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
 import { dayNumber } from '../../shared/calendar'
 import { formatDate, formatNumber, parseDate } from '../dates'
-import { shiftDate, useDiary, useStore } from '../store'
+import { isDesktop, shiftDate, useDiary, useStore } from '../store'
 import { historyPeriods } from './historyPeriods'
+import { useTrainingColor } from '../trainingColors'
 
 const monthLabel = new Intl.DateTimeFormat('ru-RU', { month: 'long', year: 'numeric' })
 
 export function TrainingActivity() {
-  const { today, profile, trainingNames } = useDiary()
+  const { today, profile, trainingActivity } = useDiary()
   const { ready } = useStore()
+  const trainingColor = useTrainingColor()
   const [period, setPeriod] = useState(7)
   const registered = profile?.diaryStartedOn ?? today
   const from = period ? shiftDate(today, 1 - period) : registered
   const months = new Map<string, string[]>()
-  const dates = Object.keys(trainingNames)
+  const dates = Object.keys(trainingActivity)
     .filter((date) => date >= registered && date >= from && date <= today).sort().reverse()
   const total = period || dayNumber(today) - dayNumber(registered) + 1
   for (const date of dates) {
@@ -43,14 +45,15 @@ export function TrainingActivity() {
           <section className="training-month" key={month}>
             <h3>{monthLabel.format(parseDate(dates[0]))}</h3>
             <ul className="training-entries">
-              {dates.map((date) => (
-                <li key={date}>
-                  <Link className="training-entry" to={'/?date=' + date}>
-                    <strong>{trainingNames[date].join(' · ')}</strong>
+              {dates.flatMap((date) => trainingActivity[date].map((day) => (
+                <li key={date + ':' + day.dayId}>
+                  <Link className="training-entry" to={'/?date=' + date}
+                    style={isDesktop ? { '--training-activity-mark': trainingColor(day) } as CSSProperties : undefined}>
+                    <strong>{day.name}</strong>
                     <time dateTime={date}>{formatDate(date, true)}</time>
                   </Link>
                 </li>
-              ))}
+              )))}
             </ul>
           </section>
         ))}

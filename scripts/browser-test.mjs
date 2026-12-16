@@ -6,14 +6,25 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { withStack } from './test-stack.mjs'
-const output = mkdtempSync(join(tmpdir(), 'kultura-browser-'))
+import { checkAppearance } from './appearance-test.mjs'
 const native = process.argv.includes('--desktop')
 const focusedNotes = native && process.argv.includes('--notes-export')
 const focusedCatalog = native && process.argv.includes('--catalog')
 const focusedPrograms = native && process.argv.includes('--program-notes')
 const focusedRecovery = process.argv.includes('--recovery')
 const review = native && process.argv.includes('--review')
+const focusedAppearance = native && process.argv.includes('--appearance')
 const viewport = { width: 1280, height: 900 }
+
+if (focusedAppearance) {
+  await checkAppearance()
+  process.exit(0)
+}
+if (native && !process.env.KULTURA_EXECUTABLE && !review && !focusedNotes && !focusedCatalog && !focusedPrograms && !focusedRecovery) {
+  await checkAppearance()
+}
+
+const output = mkdtempSync(join(tmpdir(), 'kultura-browser-'))
 
 async function checkArchive(archive) {
   const summary = archive.locator('summary')
@@ -61,7 +72,9 @@ async function withBrowser(test) {
         executablePath,
         args: executablePath ? [profileArg] : [resolve('dist-desktop'), profileArg],
       })
+      await app.evaluate(({ nativeTheme }) => { nativeTheme.themeSource = 'light' })
       const page = await app.firstWindow()
+      await expect(page.locator('html')).toHaveAttribute('data-kultura-appearance', 'classic')
       await expect(page).toHaveTitle('Культура')
       const chrome = await app.evaluate(({ BrowserWindow }) => {
         const [window] = BrowserWindow.getAllWindows()
@@ -293,6 +306,8 @@ await withBrowser(async ({ origin, setup, page: p, browser, restart, captureDown
       await link('Дневник').click()
       await button('Отметить тренировку').click()
       await choose('День программы', 'Push')
+      await expect(button('Сохранить')).toBeDisabled()
+      await p.getByRole('group', { name: 'Оценка' }).getByRole('button', { name: '3', exact: true }).click()
       await field('Заметка').fill('Рабочий подход 80 кг')
       await button('Сохранить').click()
       await expect(p.getByRole('dialog')).toHaveCount(0)
@@ -756,8 +771,11 @@ await withBrowser(async ({ origin, setup, page: p, browser, restart, captureDown
     await expect(link('Восстановление')).toHaveCSS('background-color', 'rgb(255, 255, 255)')
     await button('Отметить тренировку').click()
     await expect(p.getByRole('dialog').locator('.mantine-Modal-body')).toHaveCSS('padding-top', '10px')
-    await expect(field('День программы')).toHaveCount(0)
-    await expect(button('Сохранить')).toBeDisabled()
+    if (native) await choose('День программы', 'Extras')
+    else {
+      await expect(field('День программы')).toHaveCount(0)
+      await expect(button('Сохранить')).toBeDisabled()
+    }
     const beforeClose = await p.evaluate(() => window.scrollY)
     await button('Закрыть').click()
     expect(await p.evaluate(() => window.scrollY)).toBe(beforeClose)
@@ -892,7 +910,34 @@ await withBrowser(async ({ origin, setup, page: p, browser, restart, captureDown
     await expect(p.getByRole('dialog')).toBeVisible()
     await button('Закрыть').click()
 
-    await expect(button('Отметить тренировку')).toBeDisabled()
+    if (native) {
+      await button('Отметить тренировку').click()
+      await field('День программы').click()
+      await expect(p.getByRole('option', { name: 'Pull', exact: true })).toHaveAttribute('data-combobox-disabled', 'true')
+      await p.getByRole('option', { name: 'Extras', exact: true }).click()
+      await expect(ratingGroup).toHaveCount(0)
+      await expect(field('Заметка')).toHaveCount(0)
+      await button('Сохранить').click()
+      await expect(button('Отметить тренировку')).toBeDisabled()
+      await expect(p.locator('.month-history')).toContainText('Extras')
+      const accessory = p.locator('.entry-row').getByText('Extras', { exact: true })
+      await expect(accessory).toBeVisible()
+      await link('Тренировки').click()
+      const activity = p.locator('.training-activity')
+      await expect(activity.getByRole('link', { name: /^Extras / })).toBeVisible()
+      await expect(activity.getByRole('link', { name: /^Pull / })).toBeVisible()
+      await link('Статистика').click()
+      await expect(p.locator('.training-group-label').getByText('Extras', { exact: true })).toBeVisible()
+      await link('Дневник').click()
+      await p.locator('.entry-row').filter({ has: p.getByText('Extras', { exact: true }) })
+        .getByRole('button', { name: 'Изменить' }).click()
+      await expect(field('Заметка')).toHaveCount(0)
+      await button('Удалить').click()
+      await expect(accessory).toHaveCount(0)
+      await expect(editWorkout).toBeVisible()
+    } else {
+      await expect(button('Отметить тренировку')).toBeDisabled()
+    }
     const previousWorkoutDate = new Date(Date.parse(snapshot.today) - 86_400_000).toISOString().slice(0, 10)
     await p.goto(origin + '/?date=' + previousWorkoutDate)
     await button('Отметить тренировку').click()
@@ -1662,6 +1707,9 @@ await withBrowser(async ({ origin, setup, page: p, browser, restart, captureDown
       monitor(locked)
       await expect(locked.getByRole('heading', { name: 'Вход', exact: true })).toBeVisible()
       expect((await request('/api/state', undefined, locked)).status).toBe(401)
+      expect((await request('/api/bootstrap', undefined, locked)).body).toEqual({
+        signedIn: false, canRegister: false,
+      })
       await locked.getByLabel(/Логин/).fill(username)
       await locked.locator('input[name=password]').fill('wrong-password')
       await locked.getByRole('button', { name: 'Войти', exact: true }).click()

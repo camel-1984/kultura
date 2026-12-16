@@ -1,4 +1,4 @@
-import { lazy, Suspense, useLayoutEffect, useRef } from 'react'
+import { Suspense, useLayoutEffect, useRef } from 'react'
 import { Button } from '@mantine/core'
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
 import { isDesktop, Provider, useStore } from './store'
@@ -10,7 +10,10 @@ import { RecoveryPage } from './pages/RecoveryPage'
 import ProfilePage from './pages/ProfilePage'
 import { NotesPage } from './pages/NotesPage'
 import { PageSkeleton } from './components/PageSkeleton'
-const ProgressPage = lazy(() => import('./pages/ProgressPage'))
+import { preloadTrainingScreens, progressScreen, statisticsScreen } from './trainingScreens'
+const TrainingStatistics = statisticsScreen.Component
+const ProgressPage = progressScreen.Component
+const statisticsPath = /^\/programs\/statistics\/?$/
 const links = [
   ['/', 'Дневник'],
   ['/nutrition', 'Питание'],
@@ -20,6 +23,7 @@ const links = [
 function Shell() {
   const { ready, data, error, refresh, canRegister } = useStore()
   const { pathname, search } = useLocation()
+  const statistics = isDesktop && statisticsPath.test(pathname)
   const navigation = useNavigationType()
   const previousPath = useRef(pathname)
   useLayoutEffect(() => {
@@ -37,7 +41,7 @@ function Shell() {
   const programId = /^\/programs\/([^/]+)\/?$/.exec(pathname)?.[1]
   const partialLoading = privateUI && (
     (lastReadyPath.current === pathname && (pathname === '/recovery' || pathname === '/')) ||
-    pathname === '/nutrition' || pathname === '/progress' ||
+    pathname === '/nutrition' || pathname === '/progress' || statistics ||
     (programId && data?.versions.some(({ programId: versionProgram }) => versionProgram === programId)))
   const entry = canRegister ? '/register' : '/login'
   const entryRoute = isDesktop ? pathname === entry : pathname === '/login' || pathname === '/register'
@@ -57,6 +61,8 @@ function Shell() {
                     <NavLink
                       to={to}
                       data-label={label}
+                      onPointerEnter={isDesktop && to === '/programs' ? preloadTrainingScreens : undefined}
+                      onFocus={isDesktop && to === '/programs' ? preloadTrainingScreens : undefined}
                       end={to === '/'}
                       className={
                         to === '/' && ['/progress', '/recovery'].includes(pathname) ? 'sub-active' : undefined
@@ -71,7 +77,7 @@ function Shell() {
           )}
         </div>
       </header>
-      <main className="container">
+      <main className={statistics && privateUI ? "container training-statistics-main" : "container"}>
         {error && (
           <div role="alert" className="error-line">
             {error}{' '}
@@ -98,6 +104,7 @@ function Shell() {
               <Route index element={<JournalPage />} />
               <Route path="nutrition" element={<NutritionPage />} />
               <Route path="programs" element={<ProgramsPage />} />
+              {isDesktop && <Route path="programs/statistics" element={<TrainingStatistics />} />}
               <Route path="programs/:id" element={<ProgramPage key={pathname} />} />
               <Route path="profile" element={<ProfilePage />} />
               <Route path="profile/notes" element={<NotesPage />} />
@@ -123,6 +130,10 @@ export function App() {
     <div onKeyDownCapture={(event) => {
       const target = event.target
       if (!(target instanceof Element)) return
+      const path = window.location.pathname
+      if (isDesktop && (statisticsPath.test(path) ||
+          (path === '/programs' && (event.key === 'Tab' || target.closest('.training-statistics-link'))))) return
+      if (target.matches('.appearance-toggle') && (event.key === 'Enter' || event.key === ' ')) return
       const password = target instanceof HTMLInputElement && target.name.toLowerCase().includes('password')
       const confirmation = target instanceof HTMLInputElement && target.name === 'confirmation'
       if (event.key === 'Tab' || (event.key === 'Enter' && !password && !confirmation && !target.matches('textarea')) ||

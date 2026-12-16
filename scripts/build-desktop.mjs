@@ -19,6 +19,16 @@ await Promise.all([
     external: ['electron'],
     minify: true,
   }),
+  build({
+    entryPoints: ['desktop/appearance-preload.ts'],
+    outfile: join(out, 'appearance-preload.cjs'),
+    bundle: true,
+    platform: 'node',
+    format: 'cjs',
+    target: 'node24',
+    external: ['electron'],
+    minify: true,
+  }),
   (async () => {
     await cp('desktop/migrations', migrations, { recursive: true })
     await copyFile('server/migrations/0001_catalog.sql', join(migrations, '0001_catalog.sql'))

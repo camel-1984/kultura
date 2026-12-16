@@ -130,7 +130,7 @@
 
 .chronology-mass-line {
   fill: none;
-  stroke: var(--blue);
+  stroke: var(--chart-primary);
   stroke-width: 2.25px;
   stroke-linejoin: round;
   stroke-linecap: round;
@@ -138,7 +138,7 @@
 
 .chronology-mass-point {
   fill: var(--card);
-  stroke: var(--red);
+  stroke: var(--chart-selected);
   stroke-width: 1.5px;
 }
 

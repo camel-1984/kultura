@@ -1,5 +1,6 @@
 export const SHORT_NOTE_MAX_LENGTH = 45
 export const PRIVATE_NOTE_MAX_LENGTH = 20000
+export const ACCESSORY_ROUTINE_ID = 'accessory-routine'
 export type PrivateNote = { id: string; date: string; note: string; createdAt: string | null }
 
 export type Program = { id: string; name: string; hidden: boolean }
@@ -35,6 +36,14 @@ export type Values = Partial<Record<Metric, number>>
 export type WeightPoint = { date: string; weight: number }
 export type RatingPoint = { id: string; date: string; rating: number }
 export type Measurement = { id: string; date: string; createdAt: string; values: Values; note: string }
+export type TrainingStatisticsEntry = { id: string; date: string }
+export type TrainingStatisticsGroup = {
+  programId: string
+  dayId: string
+  program: string
+  day: string
+  entries: TrainingStatisticsEntry[]
+}
 export type Workout = {
   id: string
   date: string
@@ -123,7 +132,7 @@ export type State = Diary & {
   days: ProgramDay[]
   options: Stage[]
   today: string
-  trainingNames: Record<string, string[]>
+  trainingActivity: Record<string, Array<{ programId: string; dayId: string; name: string }>>
   stageWeights: Record<string, { first: number; last: number }>
   nutritionDays: string[]
 }

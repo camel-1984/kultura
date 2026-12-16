@@ -2,10 +2,10 @@ import { Picker } from './Picker'
 import { useState } from 'react'
 import { Textarea } from '@mantine/core'
 import type { Measurement, Metric, Workout, Values } from '../domain'
-import { metrics, SHORT_NOTE_MAX_LENGTH } from '../domain'
+import { ACCESSORY_ROUTINE_ID, metrics, SHORT_NOTE_MAX_LENGTH } from '../domain'
 import { useDiary, useMutation } from '../store'
 import { Dialog, Form, Field, DayField, str, num, InvalidFields, useIdForEntry } from './Forms'
-import { includesDate } from '../dates'
+import { includesDate, isDate } from '../dates'
 
 export function EntryEditor({
   kind,
@@ -29,6 +29,8 @@ export function EntryEditor({
   const measure = entry && 'values' in entry ? entry : undefined
   const workout = entry && 'dayId' in entry ? entry : undefined
   const [rating, setRating] = useState(workout?.rating ?? null)
+  const [dayChoice, setDayChoice] = useState<string | null>(workout?.dayId ?? null)
+  const [note, setNote] = useState(entry?.note ?? '')
   const [mode, setMode] = useState<'weight' | 'girth'>(
     (measure ? measure.values.weight === undefined : data.measurements.some((m) => m.date === date && m.values.weight !== undefined))
       ? 'girth' : 'weight',
@@ -39,12 +41,21 @@ export function EntryEditor({
     weight: sameDate.some((m) => m.values.weight !== undefined),
     girth: sameDate.some((m) => m.values.weight === undefined),
   }
-  const workoutRecorded = data.workouts.some((w) => w.date === selected && w.id !== id)
+  const otherWorkouts = data.workouts.filter((w) => w.date === selected && w.id !== id)
+  const regularRecorded = otherWorkouts.some((w) => w.dayId !== ACCESSORY_ROUTINE_ID)
+  const accessoryRecorded = otherWorkouts.some((w) => w.dayId === ACCESSORY_ROUTINE_ID)
   const period = data.periods.find((p) => includesDate(p, selected))
   const savedDay = workout?.date === selected ? workout.dayId : undefined
-  const days = data.days.filter(
-    (day) => (day.programId === period?.programId && !day.hidden) || day.id === savedDay,
-  )
+  const days = data.days
+    .filter((day) => day.id !== ACCESSORY_ROUTINE_ID &&
+      ((day.programId === period?.programId && !day.hidden) || day.id === savedDay))
+    .map(({ id, name }) => ({ value: id, label: name, disabled: regularRecorded }))
+  const accessory = data.days.find((day) => day.id === ACCESSORY_ROUTINE_ID)
+  if (accessory && isDate(selected) && selected >= (data.profile?.diaryStartedOn ?? '') && selected <= data.today) {
+    days.push({ value: accessory.id, label: accessory.name, disabled: accessoryRecorded })
+  }
+  const selectedDay = days.find((day) => day.value === dayChoice && !day.disabled)?.value ?? null
+  const accessorySelected = selectedDay === ACCESSORY_ROUTINE_ID
   return (
     <Dialog
       title={entry ? (weight ? 'Замер' : 'Тренировка') : weight ? 'Добавить замер' : 'Отметить тренировку'}
@@ -53,7 +64,7 @@ export function EntryEditor({
     >
       <Form
         accentRemove
-        saveDisabled={weight ? unavailable[mode] : !days.length || workoutRecorded}
+        saveDisabled={weight ? unavailable[mode] : !selectedDay || (!accessorySelected && rating === null)}
         remove={
           entry
             ? async () => {
@@ -70,11 +81,13 @@ export function EntryEditor({
               if (str(f, metric)) values[metric] = num(f, metric)
             if (!Object.keys(values).length) throw new InvalidFields(Object.keys(metrics).filter((metric) => metric !== 'weight'))
             await mutate({ kind: 'measurement', entry: { id, date, values, note: str(f, 'note') } })
-          } else
+          } else if (selectedDay) {
             await mutate({
               kind: 'workout',
-              entry: { id, date, dayId: str(f, 'day'), rating, note: str(f, 'note') },
+              entry: { id, date, dayId: selectedDay, rating: accessorySelected ? null : rating,
+                note: accessorySelected ? '' : note },
             })
+          }
           done(date)
         }}
       >
@@ -115,16 +128,16 @@ export function EntryEditor({
           <>
             {days.length ? (
               <Picker
-                key={period?.programId + ':' + (savedDay ?? '')}
                 name="day"
                 label="День программы"
-                defaultValue={savedDay ?? null}
-                data={days.map((day) => ({ value: day.id, label: day.name }))}
+                value={selectedDay}
+                onChange={setDayChoice}
+                data={days}
                 required
               />
             ) : null}
-            <fieldset className="workout-rating">
-              <legend>Оценка</legend>
+            {!accessorySelected && <fieldset className="workout-rating">
+              <legend>Оценка<span aria-hidden="true"> *</span></legend>
               <div className="workout-rating-options">
                 {[1, 2, 3, 4].map((value) => (
                   <button
@@ -137,17 +150,18 @@ export function EntryEditor({
                   </button>
                 ))}
               </div>
-            </fieldset>
+            </fieldset>}
           </>
         )}
-        <Textarea
+        {!accessorySelected && <Textarea
           label="Заметка"
           name="note"
           maxLength={Math.max(SHORT_NOTE_MAX_LENGTH, entry?.note?.length ?? 0)}
-          defaultValue={entry?.note}
+          value={note}
+          onChange={(event) => setNote(event.currentTarget.value)}
           autosize
           minRows={2}
-        />
+        />}
       </Form>
     </Dialog>
   )

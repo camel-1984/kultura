@@ -1,9 +1,9 @@
 import { EditButton } from '../components/EditButton'
 import { downloadMarkdown } from '../download'
-import { lazy, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button, Textarea, TextInput } from '@mantine/core'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { useDiary, useMutation, useStore } from '../store'
+import { isDesktop, useDiary, useMutation, useStore } from '../store'
 import { Dialog, Form, str, useIdForEntry } from '../components/Forms'
 import { TrainingActivity } from '../components/TrainingActivity'
 import { ArchivePanel } from '../components/ArchivePanel'
@@ -11,12 +11,9 @@ import { PeriodEditor } from '../components/PeriodEditor'
 import { formatDate, formatTimestamp, includesDate } from '../dates'
 import type { Program, ProgramPeriod, Version } from '../domain'
 import { NotFoundPage } from './AccountPages'
-const loadPlanText = () => import('../components/PlanText')
-const PlanText = lazy(loadPlanText)
+import { planTextScreen, preloadTrainingScreens, statisticsScreen } from '../trainingScreens'
+const PlanText = planTextScreen.Component
 
-function preloadPlanText() {
-  void loadPlanText().catch(() => {})
-}
 function ProgramEditor({ program, anchor, close }: {
   program?: Program
   anchor: HTMLElement
@@ -60,19 +57,37 @@ function ProgramEditor({ program, anchor, close }: {
 
 export function ProgramsPage() {
   const d = useDiary()
+  const { ready, trainingStatistics } = useStore()
   const [edit, setEdit] = useState<{ period: ProgramPeriod; anchor: HTMLElement }>()
   const [catalog, setCatalog] = useState<{ program?: Program; anchor: HTMLElement }>()
   const visible = d.programs.filter(({ hidden }) => !hidden)
+  useEffect(() => {
+    if (!isDesktop || !ready) return
+    const handle = window.requestIdleCallback(() => {
+      preloadTrainingScreens()
+      void trainingStatistics.load(d.revision).catch(() => {})
+    }, { timeout: 1000 })
+    return () => window.cancelIdleCallback(handle)
+  }, [d.revision, ready, trainingStatistics])
+  function prepareStatistics() {
+    statisticsScreen.preload()
+    void trainingStatistics.load(d.revision).catch(() => {})
+  }
   return (
     <>
       <div className="page-top">
         <h1>Тренировки</h1>
-        <Button variant="default" onClick={(e) => setCatalog({ anchor: e.currentTarget })}>Новая программа</Button>
+        <div className="actions">
+          {isDesktop && <Button component={Link} to="/programs/statistics" className="training-statistics-link" variant="default"
+            onPointerEnter={prepareStatistics} onFocus={prepareStatistics}>Статистика</Button>}
+          <Button variant="default" onClick={(e) => setCatalog({ anchor: e.currentTarget })}>Новая программа</Button>
+        </div>
       </div>
       <div className="catalog program-catalog">
         {visible.map((p) => (
           <article className="program-tile" key={p.id}>
-            <Link className="tile" to={'/programs/' + p.id} onPointerEnter={preloadPlanText}>{p.name}</Link>
+            <Link className="tile" to={'/programs/' + p.id} onPointerEnter={planTextScreen.preload}
+              onFocus={isDesktop ? planTextScreen.preload : undefined}>{p.name}</Link>
             <EditButton className="program-tile-edit" label={'Настроить: ' + p.name}
               onClick={(e) => setCatalog({ program: p, anchor: e.currentTarget })} />
           </article>
@@ -316,7 +331,7 @@ export function ProgramPage() {
                   }}>
                   {versionLabel(version)}
                 </button>
-                <Button className="delete-button" size="compact-sm" aria-label={'Удалить: ' + versionLabel(version)}
+                <Button size="compact-sm" aria-label={'Удалить: ' + versionLabel(version)}
                   disabled={!ready} aria-disabled={Boolean(pending) || undefined}
                   onClick={() => void deleteVersion(version.id)}>Удалить</Button>
               </li>

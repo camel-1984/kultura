@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { assert, first, put, rows, type Connection } from './data.js'
 import { exerciseNameLimit, hasLongExerciseName, normalizePlan } from '../shared/programText.js'
 import type { Change } from './validation.js'
-import { SHORT_NOTE_MAX_LENGTH, supplementCovers, zonedDate, type Habit, type SupplementDose, type Version } from '../shared/model.js'
+import { ACCESSORY_ROUTINE_ID, SHORT_NOTE_MAX_LENGTH, supplementCovers, zonedDate, type Habit, type SupplementDose, type Version } from '../shared/model.js'
 
 const collections = {
   records: 'personal_records',
@@ -280,6 +280,7 @@ export async function changeDiary(cx: Connection, owner: string, change: Change)
     case 'plan-approve':
     case 'period': {
       const program = change.kind === 'period' ? change.entry.programId : change.programId
+      assert(program !== ACCESSORY_ROUTINE_ID, 400, 'У Extras нет программы.')
       const base = await templateDays(program)
       const last = await first<{ days: Version['days'] | string; overview: string }>(cx,
         sql`SELECT v.days,v.overview FROM program_activations a
@@ -322,17 +323,23 @@ export async function changeDiary(cx: Connection, owner: string, change: Change)
       const e = change.entry
       checkDate(e.date)
       assert(e.date <= today, 400, 'Дата в будущем.', ['date'])
-      const duplicate = await first(cx, sql`
-        SELECT id FROM workouts WHERE owner=${owner} AND date=${e.date} AND id<>${e.id} LIMIT 1
-      `)
-      assert(!duplicate, 409, 'Тренировка на эту дату уже записана.', ['date'])
-      const noteCreatedAt = await noteTime('workouts', 'id', e.id, e.note)
       const programId = await dayProgram(e.dayId)
+      const accessory = programId === ACCESSORY_ROUTINE_ID
+      if (accessory) assert(e.rating === null && !e.note, 400, 'Extras сохраняется как отметка.')
+      else assert(e.rating !== null, 400, 'Поставьте оценку тренировки.')
+      const duplicate = await first(cx, sql`
+        SELECT id FROM workouts WHERE owner=${owner} AND date=${e.date} AND id<>${e.id}
+          AND ("programId"=${ACCESSORY_ROUTINE_ID})=${accessory} LIMIT 1
+      `)
+      assert(!duplicate, 409, accessory
+        ? 'Отметка Extras на эту дату уже есть.'
+        : 'Основная тренировка на эту дату уже записана.', ['date'])
+      const noteCreatedAt = await noteTime('workouts', 'id', e.id, e.note)
       const old = await first<{ versionId: string | null }>(
         cx,
         sql`SELECT "versionId" FROM workouts WHERE owner=${owner} AND id=${e.id} AND "dayId"=${e.dayId} AND date=${e.date}`,
       )
-      if (!old) {
+      if (!old && !accessory) {
         const period = await first<{ programId: string }>(
           cx,
           sql`SELECT "programId" FROM program_periods
@@ -342,17 +349,14 @@ export async function changeDiary(cx: Connection, owner: string, change: Change)
         assert(period.programId === programId, 400, 'Выберите день программы, действующей на эту дату.', ['day'])
       }
       await templateDays(programId)
-      const version = old
-        ? old.versionId
-        : ((
-            await first(
-              cx,
-              sql`SELECT v.id FROM program_activations a
-                JOIN program_versions v ON (v.owner,v."programId",v.id)=(a.owner,a."programId",a."versionId")
-                WHERE a.owner=${owner} AND a."programId"=${programId} AND v.hidden=0 AND a.date<=${e.date}
-                ORDER BY a.date DESC,a.position DESC LIMIT 1`,
-            )
-          )?.id ?? null)
+      let version = old?.versionId ?? null
+      if (!accessory && !old) {
+        const activeVersion = await first<{ id: string }>(cx, sql`SELECT v.id FROM program_activations a
+          JOIN program_versions v ON (v.owner,v."programId",v.id)=(a.owner,a."programId",a."versionId")
+          WHERE a.owner=${owner} AND a."programId"=${programId} AND v.hidden=0 AND a.date<=${e.date}
+          ORDER BY a.date DESC,a.position DESC LIMIT 1`)
+        version = activeVersion?.id ?? null
+      }
       await save('workouts', { ...e, programId, versionId: version, noteCreatedAt, ...(!e.note.trim() ? { noteMarked: 0 } : {}) })
       break
     }

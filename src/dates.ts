@@ -3,6 +3,7 @@ import { zonedDate, type Period } from './domain'
 const dateFormatter = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium' })
 const shortDateFormatter = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' })
 const numberFormatter = new Intl.NumberFormat('ru-RU')
+const timeFormatters = new Map<string, Intl.DateTimeFormat>()
 
 export function dateValue(date: Date) {
   const month = String(date.getMonth() + 1).padStart(2, '0')
@@ -42,9 +43,12 @@ export function formatDate(value: string, short = false) {
 }
 
 function formatTime(date: Date, timeZone: string) {
-  return new Intl.DateTimeFormat('ru-RU', {
-    hour: '2-digit', minute: '2-digit', timeZone,
-  }).format(date)
+  let formatter = timeFormatters.get(timeZone)
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit', timeZone })
+    timeFormatters.set(timeZone, formatter)
+  }
+  return formatter.format(date)
 }
 
 export function formatTimestamp(value: string, timeZone: string) {
