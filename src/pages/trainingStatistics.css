@@ -223,12 +223,12 @@ main.container.training-statistics-main {
 
 .training-stats-art[data-intro] .training-orbit-layer {
   transform-origin: 50% 49%;
-  animation: training-orbit-enter 640ms cubic-bezier(.17, .8, .3, 1) both;
+  animation: training-orbit-enter 460ms cubic-bezier(.17, .8, .3, 1) both;
 }
 
 .training-stats-art[data-intro] .training-orbit-total,
 .training-overview-controls[data-intro] {
-  animation: training-metric-enter 400ms ease-out 110ms both;
+  animation: training-metric-enter 300ms ease-out 60ms both;
 }
 
 .training-stats-art[data-intro] .training-overview-metrics > :first-child {
@@ -240,11 +240,11 @@ main.container.training-statistics-main {
 }
 
 .training-stats-art[data-intro] .training-overview-metrics > div {
-  animation: training-metric-enter 400ms ease-out 190ms both;
+  animation: training-metric-enter 300ms ease-out 105ms both;
 }
 
 @keyframes training-orbit-enter {
-  from { opacity: 0; transform: translateZ(0) rotate(-55deg) scale(.84); }
+  from { opacity: 0; transform: translateZ(0) rotate(-32deg) scale(.91); }
   to { opacity: 1; transform: translateZ(0) rotate(0) scale(1); }
 }
 

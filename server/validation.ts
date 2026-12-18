@@ -9,7 +9,7 @@ const note = z.string().max(4000)
 const weight = z.number().positive().max(1000)
 const int = (min: number, max: number) => z.int().min(min).max(max)
 const shortId = z.string().min(1).max(64)
-export const profile = z.strictObject({
+const profile = z.strictObject({
   name,
   birth: date,
   height: z.number().positive().max(300),
@@ -87,7 +87,7 @@ const recovery = z.strictObject({
 })
 const plan = z.string().max(64000)
 const programEdits = z.record(shortId, plan)
-export const changes = z.discriminatedUnion('kind', [
+const changes = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('onboard'), profile, weight, id }),
   z.object({ kind: z.literal('note-mark'), id: z.string().regex(/^(?:(?:workout|measurement):[a-f0-9-]{36}|recovery:\d{4}-\d{2}-\d{2})$/i), marked: z.boolean() }),
   z.object({ kind: z.literal('program-save'), id: z.uuid().or(z.enum(['ppl', 'full-body', 'upper-lower'])), name,

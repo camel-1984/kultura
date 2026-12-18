@@ -2,7 +2,8 @@
   background-color: var(--paper);
 }
 
-.appearance-toggle {
+.appearance-toggle,
+.summary-export {
   appearance: none;
   padding: 0;
   border: 0;
@@ -14,7 +15,8 @@
   cursor: default;
 }
 
-.appearance-toggle:focus-visible {
+.appearance-toggle:focus-visible,
+.summary-export:focus-visible {
   outline: 2px solid var(--action-fill);
   outline-offset: 3px;
 }

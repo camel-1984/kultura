@@ -6,6 +6,7 @@ import { TrainingOrbit, timelineX } from '../components/TrainingOrbit'
 import { formatDate, formatNumber } from '../dates'
 import { useTrainingColor } from '../trainingColors'
 import type { TrainingStatisticsGroup } from '../domain'
+import { observeSize } from '../observeSize'
 import { useDiary, useStore } from '../store'
 import './trainingStatistics.css'
 
@@ -100,10 +101,7 @@ export default function TrainingStatistics() {
       const { clientWidth: width, clientHeight: height } = element
       if (width && height) setSceneSize((size) => size.width === width && size.height === height ? size : { width, height })
     }
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(element)
-    return () => observer.disconnect()
+    return observeSize(measure, element)
   }, [])
 
   useEffect(() => {

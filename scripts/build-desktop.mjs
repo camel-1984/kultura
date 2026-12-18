@@ -2,12 +2,14 @@ import { copyFile, cp, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { build } from 'esbuild'
 import { build as buildRenderer } from 'vite'
+import { buildBludoNative } from './build-bludo-native.mjs'
 
 const out = 'dist-desktop'
 const pkg = JSON.parse(await readFile('package.json', 'utf8'))
 const migrations = join(out, 'migrations')
 
 await Promise.all([
+  buildBludoNative(join(out, 'bludo.node')),
   buildRenderer({ build: { outDir: join(out, 'renderer') } }),
   build({
     entryPoints: ['desktop/main.ts'],

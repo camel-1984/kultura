@@ -11,8 +11,12 @@ import ProfilePage from './pages/ProfilePage'
 import { NotesPage } from './pages/NotesPage'
 import { PageSkeleton } from './components/PageSkeleton'
 import { preloadTrainingScreens, progressScreen, statisticsScreen } from './trainingScreens'
+import { bludoPath, bludoScreen, galleryPath, galleryScreen } from './photoDiaryScreen'
+import { BludoTransition } from './bludo/BludoTransition'
 const TrainingStatistics = statisticsScreen.Component
 const ProgressPage = progressScreen.Component
+const BludoPage = bludoScreen.Component
+const GalleryPage = galleryScreen.Component
 const statisticsPath = /^\/programs\/statistics\/?$/
 const links = [
   ['/', 'Дневник'],
@@ -24,6 +28,8 @@ function Shell() {
   const { ready, data, error, refresh, canRegister } = useStore()
   const { pathname, search } = useLocation()
   const statistics = isDesktop && statisticsPath.test(pathname)
+  const bludo = isDesktop && bludoPath.test(pathname)
+  const gallery = isDesktop && galleryPath.test(pathname)
   const navigation = useNavigationType()
   const previousPath = useRef(pathname)
   useLayoutEffect(() => {
@@ -38,17 +44,18 @@ function Shell() {
   }, [ready, data?.profile, pathname])
   const loading = <PageSkeleton pathname={pathname} />
   const privateUI = Boolean(data?.profile)
+  const photoMode = (bludo || gallery) && privateUI
   const programId = /^\/programs\/([^/]+)\/?$/.exec(pathname)?.[1]
   const partialLoading = privateUI && (
     (lastReadyPath.current === pathname && (pathname === '/recovery' || pathname === '/')) ||
-    pathname === '/nutrition' || pathname === '/progress' || statistics ||
+    pathname === '/nutrition' || pathname === '/progress' || statistics || bludo || gallery ||
     (programId && data?.versions.some(({ programId: versionProgram }) => versionProgram === programId)))
   const entry = canRegister ? '/register' : '/login'
   const entryRoute = isDesktop ? pathname === entry : pathname === '/login' || pathname === '/register'
   const login = pathname === '/login' || pathname === '/register'
   return (
     <>
-      <header className="app-header">
+      {!photoMode && <header className="app-header">
         <div className="container header">
           <Link className="brand" to="/">
             Культура<span aria-hidden="true">.</span>
@@ -76,8 +83,9 @@ function Shell() {
             </nav>
           )}
         </div>
-      </header>
-      <main className={statistics && privateUI ? "container training-statistics-main" : "container"}>
+      </header>}
+      <main className={'container' + (photoMode ? ' photo-diary-main' :
+        statistics && privateUI ? ' training-statistics-main' : '')}>
         {error && (
           <div role="alert" className="error-line">
             {error}{' '}
@@ -103,6 +111,7 @@ function Shell() {
             <Routes>
               <Route index element={<JournalPage />} />
               <Route path="nutrition" element={<NutritionPage />} />
+              {isDesktop && <Route path="nutrition/bludo" element={<BludoPage />} />}
               <Route path="programs" element={<ProgramsPage />} />
               {isDesktop && <Route path="programs/statistics" element={<TrainingStatistics />} />}
               <Route path="programs/:id" element={<ProgramPage key={pathname} />} />
@@ -112,6 +121,7 @@ function Shell() {
               <Route path="profile/bio" element={<Navigate replace to="/profile" />} />
               <Route path="onboarding" element={<Navigate replace to="/" />} />
               <Route path="progress" element={<ProgressPage />} />
+              {isDesktop && <Route path="progress/gallery" element={<GalleryPage />} />}
               <Route path="recovery" element={<RecoveryPage />} />
               <Route path="*" element={<NotFoundPage />} />
             </Routes>
@@ -127,13 +137,14 @@ function safeNext(search: string) {
 }
 export function App() {
   return (
-    <div onKeyDownCapture={(event) => {
+    <BludoTransition onKeyDownCapture={(event) => {
       const target = event.target
       if (!(target instanceof Element)) return
       const path = window.location.pathname
-      if (isDesktop && (statisticsPath.test(path) ||
+      if (isDesktop && (bludoPath.test(path) || galleryPath.test(path) || target.closest('.bludo-link, .gallery-link') ||
+          statisticsPath.test(path) ||
           (path === '/programs' && (event.key === 'Tab' || target.closest('.training-statistics-link'))))) return
-      if (target.matches('.appearance-toggle') && (event.key === 'Enter' || event.key === ' ')) return
+      if (target.matches('.appearance-toggle, .summary-export') && (event.key === 'Enter' || event.key === ' ')) return
       const password = target instanceof HTMLInputElement && target.name.toLowerCase().includes('password')
       const confirmation = target instanceof HTMLInputElement && target.name === 'confirmation'
       if (event.key === 'Tab' || (event.key === 'Enter' && !password && !confirmation && !target.matches('textarea')) ||
@@ -145,6 +156,6 @@ export function App() {
       <Provider>
         <Shell />
       </Provider>
-    </div>
+    </BludoTransition>
   )
 }

@@ -12,5 +12,6 @@ playwright-report/
 
 dist-desktop/
 release/
+/backup/
 *.sqlite3
 *.sqlite3-*

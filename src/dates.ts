@@ -5,6 +5,10 @@ const shortDateFormatter = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', mo
 const numberFormatter = new Intl.NumberFormat('ru-RU')
 const timeFormatters = new Map<string, Intl.DateTimeFormat>()
 
+export function weekday(date: Date) {
+  return (date.getDay() + 6) % 7
+}
+
 export function dateValue(date: Date) {
   const month = String(date.getMonth() + 1).padStart(2, '0')
   const day = String(date.getDate()).padStart(2, '0')

@@ -1,6 +1,6 @@
 import { Picker } from './Picker'
 import { TextInput } from '@mantine/core'
-import { dateValue, formatDate, parseDate } from '../dates'
+import { dateValue, formatDate, parseDate, weekday } from '../dates'
 
 const monthFormatter = new Intl.DateTimeFormat('ru-RU', { month: 'long' })
 const weekdayFormatter = new Intl.DateTimeFormat('ru-RU', { weekday: 'short', timeZone: 'UTC' })
@@ -34,7 +34,7 @@ export function Calendar({
   const year = active.getFullYear()
   const month = active.getMonth()
   const start = new Date(year, month, 1)
-  const offset = (start.getDay() + 6) % 7
+  const offset = weekday(start)
   const last = new Date(year, month + 1, 0).getDate()
   const rows = Array.from({ length: Math.ceil((offset + last) / 7) }, (_, week) =>
     Array.from({ length: 7 }, (_, weekday) => week * 7 + weekday - offset + 1),

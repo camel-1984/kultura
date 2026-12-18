@@ -187,9 +187,16 @@ export async function state(cx: Connection, owner: string, range?: StateRange): 
       from: month + '-01',
       to: new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).toISOString().slice(0, 10),
     }),
-    rows<Program>(cx, sql`SELECT id,name,hidden FROM program_templates WHERE id<>${ACCESSORY_ROUTINE_ID}
-      ORDER BY CASE id WHEN 'ppl' THEN 1 WHEN 'full-body' THEN 2 ELSE 3 END`),
-    rows<ProgramDay>(cx, sql`SELECT * FROM program_template_days ORDER BY "order",id`),
+    rows<Program>(cx, sql`SELECT * FROM (
+      SELECT id,name,hidden FROM program_templates WHERE id<>${ACCESSORY_ROUTINE_ID}
+      UNION ALL SELECT p.id,p.name,1 FROM programs p WHERE owner=${owner}
+        AND p.id<>${ACCESSORY_ROUTINE_ID} AND NOT EXISTS (SELECT 1 FROM program_templates t WHERE t.id=p.id)
+      ) catalog ORDER BY CASE id WHEN 'ppl' THEN 1 WHEN 'full-body' THEN 2 ELSE 3 END`),
+    rows<ProgramDay>(cx, sql`SELECT * FROM (
+      SELECT id,"programId",name,"order",plan,hidden FROM program_template_days
+      UNION ALL SELECT d.id,d."programId",d.name,0,'',1 FROM program_days d WHERE owner=${owner}
+        AND NOT EXISTS (SELECT 1 FROM program_template_days t WHERE t.id=d.id)
+      ) catalog ORDER BY "order",id`),
     rows<{ id: Stage }>(cx, sql`SELECT id FROM stage_types ORDER BY CASE id WHEN 'gain' THEN 1 WHEN 'maintenance' THEN 2 ELSE 3 END`),
     rows<{ id: string; first: number; last: number }>(cx, sql`
       SELECT id,max(CASE WHEN ascending=1 THEN value END) AS first,max(CASE WHEN descending=1 THEN value END) AS last
@@ -208,7 +215,7 @@ export async function state(cx: Connection, owner: string, range?: StateRange): 
     range?.nutrition ? nutritionDays(cx, owner, sql`date<=${today}`) : [],
     range?.training ? rows<{ date: string; programId: string; dayId: string; name: string }>(cx,
       sql`SELECT CAST(w.date AS text) date, w."programId", w."dayId", d.name
-        FROM workouts w JOIN program_template_days d ON d."programId"=w."programId" AND d.id=w."dayId"
+        FROM workouts w JOIN program_days d ON d.owner=w.owner AND d."programId"=w."programId" AND d.id=w."dayId"
         WHERE w.owner=${owner} AND w.date<=${today} ORDER BY w.date,w."createdAt",w.id`) : [],
     range?.chronology ? chronologyStart(cx, owner, today) : undefined,
     range?.notes ? readNotes(cx, owner) : undefined,

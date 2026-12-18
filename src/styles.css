@@ -802,7 +802,7 @@ small {
 }
 @media (prefers-reduced-motion: no-preference) {
   .chart-disclosure {
-    transition: grid-template-rows 300ms cubic-bezier(0.22, 0.75, 0.25, 1);
+    transition: grid-template-rows 240ms cubic-bezier(0.22, 0.75, 0.25, 1);
   }
   @supports (interpolate-size: allow-keywords) {
     .weight-disclosure.chart-disclosure {
@@ -1574,6 +1574,10 @@ section:has(> .archive-panel) > .rows li:last-child {
   opacity: 1;
 }
 
-.training-statistics-link:hover {
+.training-statistics-link:hover,
+.gallery-link,
+.gallery-link:hover,
+.gallery-link:focus-visible,
+.bludo-link:hover {
   text-decoration: none;
 }

@@ -93,6 +93,18 @@ export type Profile = {
 export const recordExercises = ['Barbell Bench Press', 'Barbell Back Squat', 'Conventional Barbell Deadlift'] as const
 export type PersonalRecord = { id: string; name: string; weight: number; date: string | null; reps: number | null }
 export type SupplementDose = { dose: number | null; unit: Habit['unit'] }
+export type DisplaySupplementDose = { dose: number | null; unit: Habit['unit'] | 'mg' }
+
+export function displaySupplementDose({ dose, unit }: SupplementDose): DisplaySupplementDose {
+  return unit === 'g' && dose !== null && dose > 0 && dose < 1
+    ? { dose: Number((dose * 1000).toPrecision(15)), unit: 'mg' } : { dose, unit }
+}
+
+export function storedSupplementDose({ dose, unit }: DisplaySupplementDose): SupplementDose {
+  return unit === 'mg' ? { dose: dose === null ? null : dose / 1000, unit: 'g' } : { dose, unit }
+}
+
+export const supplementUnitLabels = { g: 'г', mg: 'мг', pcs: 'шт.' }
 type SupplementOverride = { date: string; habit: string; taken: boolean; dose: number | null; unit: Habit['unit'] | null }
 
 export function supplementCovers(habit: Pick<Habit, 'start' | 'end' | 'archived'>, date: string) {
@@ -122,7 +134,7 @@ export type ChronologySlice = Pick<Diary, 'workouts' | 'measurements' | 'recover
   nutritionDays: string[]
   insights: Partial<Record<string, ChronologyInsights>>
 }
-export type DiaryNote = PrivateNote & { marked: boolean }
+type DiaryNote = PrivateNote & { marked: boolean }
 export type State = Diary & {
   notes?: DiaryNote[]
   chronologyStart?: string

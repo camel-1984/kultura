@@ -1,18 +1,14 @@
 import { memo, useMemo, useState, type CSSProperties } from 'react'
 import { useElementSize } from '@mantine/hooks'
-import { formatDate, parseDate } from '../dates'
+import { formatDate, parseDate, weekday } from '../dates'
 import { dayNumber, dayString } from '../../shared/calendar'
 import { isDesktop, shiftDate, useDiary, useMutation, useStore } from '../store'
-import { historyPeriods } from './historyPeriods'
+import { HistoryPeriods } from './HistoryPeriods'
 
 const weekdayLabels = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс']
 const shortDate = new Intl.DateTimeFormat('ru-RU', { day: '2-digit', month: '2-digit' })
 const dayLabel = new Intl.DateTimeFormat('ru-RU', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
 const monthLabel = new Intl.DateTimeFormat('ru-RU', { month: 'short' })
-
-function weekday(date: Date) {
-  return (date.getDay() + 6) % 7
-}
 
 function groupWeeks(dates: string[], leading: number, perStrip: number) {
   const weeks = Array.from({ length: Math.ceil((leading + dates.length) / 7) }, (_, index) => {
@@ -38,22 +34,14 @@ export function ActivityCalendar() {
           <h2 id={titleId}>Активность</h2>
           <time className="nutrition-reading" dateTime={reading}>
             {dayLabel.format(parseDate(reading))}
-
           </time>
         </div>
-        <div className="history-periods" role="group" aria-label="Период активности">
-          {historyPeriods.map(([days, label]) => (
-            <button key={days} disabled={!ready} type="button" data-label={label} aria-pressed={period === days}
-              onClick={() => {
-                if (days === period) return
-                setReading(undefined)
-                setSwitched(true)
-                setPeriod(days)
-              }}>
-              <span>{label}</span>
-            </button>
-          ))}
-        </div>
+        <HistoryPeriods label="Период активности" period={period} disabled={!ready} onChange={(days) => {
+          if (days === period) return
+          setReading(undefined)
+          setSwitched(true)
+          setPeriod(days)
+        }} />
       </div>
       <ActivityDays period={period} switched={switched} ready={ready} loading={!ready && !error} onRead={setReading} />
     </section>

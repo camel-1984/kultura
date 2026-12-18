@@ -10,6 +10,8 @@ import { credentials, envelope, validationFields } from '../server/validation.js
 import { PRIVATE_NOTE_MAX_LENGTH } from '../shared/model.js'
 import { readTrainingStatistics } from './training-statistics.js'
 import { createPrivateNotes } from './private-notes.js'
+import { createBludo, createPhotoChoices } from './bludo.js'
+import { exportBounds, exportDiary } from './diary-export.js'
 import type { openDiary } from './db.js'
 
 const deriveKey = promisify(scrypt)
@@ -18,12 +20,37 @@ const hashPassword = async (password: string, salt: string) =>
   (await deriveKey(password, salt, 64) as Buffer)
 const respond = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } })
+const isPhotoRoute = (pathname: string) => /^\/api\/(bludo|progress-photos)(\/|$)/.test(pathname)
 
-export function createLocalApi(db: ReturnType<typeof openDiary>) {
+export function createLocalApi(db: ReturnType<typeof openDiary>, profile: string) {
   const cx = db.connection
   let pending = Promise.resolve()
   const privateNotes = createPrivateNotes(cx)
+  const choices = createPhotoChoices()
+  const bludo = createBludo(profile, 'bludo', choices)
+  const progressPhotos = createBludo(profile, 'progress-photos', choices)
   let nextUnlock = 0
+  async function photoLibraries() {
+    const [food, pose] = await Promise.all([bludo.exportEntries(), progressPhotos.exportEntries()])
+    return { bludo: food, pose }
+  }
+
+  async function verifyPrivateNotesPassword(owner: string, password: string) {
+    assert(Date.now() >= nextUnlock, 429, 'Подождите немного перед следующей попыткой.')
+    const saved = await first<{ salt: string; verifier: string }>(
+      cx, sql`SELECT salt,verifier FROM private_note_credentials WHERE owner=${owner}`)
+    assert(saved, 409, 'Сначала задайте пароль для записей.')
+    const derived = await hashPassword(password, 'private-notes-v2:' + saved.salt)
+    try {
+      if (!timingSafeEqual(derived.subarray(0, 32), Buffer.from(saved.verifier, 'hex'))) {
+        nextUnlock = Date.now() + 1000
+        throw new Problem(403, 'Неверный пароль.', ['password'])
+      }
+      return Buffer.from(derived.subarray(32))
+    } finally {
+      derived.fill(0)
+    }
+  }
 
   async function handle(request: Request, url: URL) {
     if (request.method === 'GET' && request.signal.aborted) return new Response(null, { status: 499 })
@@ -68,11 +95,19 @@ export function createLocalApi(db: ReturnType<typeof openDiary>) {
       case 'POST /api/logout':
         await body()
         privateNotes.lock()
+        choices.clear()
+        bludo.reset()
+        progressPhotos.reset()
         if (account) await cx.execute(sql`UPDATE users SET unlocked=0 WHERE id=${account.id}`)
         return respond({ ok: true })
     }
 
     assert(account?.unlocked, 401, 'Войдите в аккаунт.')
+    if (isPhotoRoute(url.pathname)) {
+      const library = url.pathname.startsWith('/api/bludo') ? bludo : progressPhotos
+      const result = await library.handle(request, url, body)
+      return result instanceof Response ? result : respond(result)
+    }
     switch (route) {
       case 'GET /api/private-notes': {
         const configured = Boolean(await first(cx, sql`SELECT 1 FROM private_note_credentials WHERE owner=${account.id}`))
@@ -120,21 +155,37 @@ export function createLocalApi(db: ReturnType<typeof openDiary>) {
       }
       case 'POST /api/private-notes/unlock': {
         const { password } = z.strictObject({ password: credentials.shape.password }).parse(await body())
-        assert(Date.now() >= nextUnlock, 429, 'Подождите немного перед следующей попыткой.')
-        const saved = await first<{ salt: string; verifier: string }>(
-          cx, sql`SELECT salt,verifier FROM private_note_credentials WHERE owner=${account.id}`)
-        assert(saved, 409, 'Сначала задайте пароль для записей.')
-        const derived = await hashPassword(password, 'private-notes-v2:' + saved.salt)
-        try {
-          if (!timingSafeEqual(derived.subarray(0, 32), Buffer.from(saved.verifier, 'hex'))) {
-            nextUnlock = Date.now() + 1000
-            throw new Problem(403, 'Неверный пароль.', ['password'])
-          }
-          privateNotes.unlock(Buffer.from(derived.subarray(32)))
-        } finally {
-          derived.fill(0)
-        }
+        privateNotes.unlock(await verifyPrivateNotesPassword(account.id, password))
         return respond({ entries: await privateNotes.list(account.id) })
+      }
+      case 'POST /api/diary-export/verify': {
+        const { password } = z.strictObject({ password: credentials.shape.password.optional() }).parse(await body())
+        if (!privateNotes.unlocked) {
+          if (password === undefined) return respond({ requiresPassword: true })
+          const key = await verifyPrivateNotesPassword(account.id, password)
+          key.fill(0)
+        }
+        const { from, to } = await exportBounds(cx, account.id, await photoLibraries())
+        return respond({ from, to })
+      }
+      case 'POST /api/diary-export': {
+        const { password, from, to } = z.strictObject({ password: credentials.shape.password.optional(),
+          from: z.iso.date(), to: z.iso.date() }).parse(await body())
+        assert(from <= to, 400, 'Проверьте период.', ['to'])
+        const notes = privateNotes.unlocked ? privateNotes : createPrivateNotes(cx)
+        if (notes !== privateNotes) {
+          assert(password !== undefined, 403, 'Введите пароль.')
+          notes.unlock(await verifyPrivateNotesPassword(account.id, password))
+        }
+        try {
+          const photos = await photoLibraries()
+          const bounds = await exportBounds(cx, account.id, photos)
+          assert(from >= bounds.from && to <= bounds.to, 400, 'Проверьте период.')
+          return respond({ markdown: await exportDiary(cx, account.id, { from, to },
+            (await notes.list(account.id))!, photos, bounds.zone) })
+        } finally {
+          if (notes !== privateNotes) notes.lock()
+        }
       }
       case 'POST /api/private-notes/lock':
         await body()
@@ -177,6 +228,7 @@ export function createLocalApi(db: ReturnType<typeof openDiary>) {
   }
 
   const route = (request: Request, url: URL) => {
+    const photos = isPhotoRoute(url.pathname)
     const work = pending.then(() => handle(request, url)).catch((error: unknown) => {
       if (error instanceof Problem) return respond({ message: error.message, fields: error.fields }, error.statusCode)
       if (error instanceof z.ZodError)
@@ -186,11 +238,17 @@ export function createLocalApi(db: ReturnType<typeof openDiary>) {
       console.error('Локальный API', request.method, url.pathname, error instanceof Error ? error.message : 'Ошибка')
       return respond({ message: 'Не удалось выполнить запрос. Повторите попытку.' }, 500)
     })
-    pending = work.then(() => undefined)
+    if (!photos) pending = work.then(() => undefined)
     return work
   }
   return {
     route,
+    preparePhotoStorage: bludo.migrate,
+    async photoDrop(paths: unknown) {
+      await pending
+      if (!await first(cx, sql`SELECT id FROM users WHERE unlocked=1`)) return []
+      return choices.fileChoices(z.array(z.string().max(4096)).max(1000).parse(paths))
+    },
     lockPrivateNotes() {
       pending = pending.then(() => privateNotes.lock())
     },

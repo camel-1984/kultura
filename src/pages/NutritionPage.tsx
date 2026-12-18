@@ -1,7 +1,10 @@
 import { EditButton } from '../components/EditButton'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { Button } from '@mantine/core'
+import { Link } from 'react-router-dom'
 import { stageLabels, type NutritionStage, type Stage } from '../domain'
-import { useDiary, useStore } from '../store'
+import { isDesktop, useDiary, useStore } from '../store'
+import { bludoScreen, prepareBludo } from '../photoDiaryScreen'
 import { PeriodEditor } from '../components/PeriodEditor'
 import { ActivityCalendar } from '../components/ActivityCalendar'
 import { formatDate, formatNumber } from '../dates'
@@ -9,10 +12,17 @@ export function NutritionPage() {
   const d = useDiary()
   const { ready } = useStore()
   const [edit, setEdit] = useState<{ stage: Stage; entry?: NutritionStage; anchor: HTMLElement }>()
+  useEffect(() => {
+    if (!isDesktop || !ready) return
+    const idle = window.requestIdleCallback(() => { void bludoScreen.preload() })
+    return () => window.cancelIdleCallback(idle)
+  }, [ready])
   return (
     <>
       <div className="page-top">
-        <h1>Питание</h1>
+        <h1 tabIndex={-1}>Питание</h1>
+        {isDesktop && <Button component={Link} to="/nutrition/bludo" data-bludo-motion="enter" className="bludo-link" variant="default"
+          onPointerEnter={prepareBludo} onFocus={prepareBludo}>Блюдо</Button>}
       </div>
       <div className="catalog">
         {d.options.map((s) => (

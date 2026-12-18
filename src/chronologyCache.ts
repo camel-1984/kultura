@@ -66,7 +66,12 @@ export function createChronologyCache(read: (from: string, to: string) => Promis
           const next = new Map(blocks)
           next.delete(block)
           next.set(block, entry)
-          publish(new Map([...next].slice(-18)))
+          if (next.size > 18) {
+            const oldest = next.keys().next().value!
+            next.delete(oldest)
+            fresh.delete(oldest)
+          }
+          publish(next)
         }
         void request.then(indexSlice).then(store, store)
       }

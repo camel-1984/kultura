@@ -1,8 +1,8 @@
 import { _electron, expect } from '@playwright/test'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import { createDemo } from './fixtures/demo.mjs'
 
 const profile = await mkdtemp(join(tmpdir(), 'kultura-rollover-test-'))
 const origin = 'kultura://diary'
@@ -13,11 +13,10 @@ const instant = (day) => Date.parse(day + 'T18:14:55Z')
 
 let app
 try {
-  const db = new DatabaseSync(join(profile, 'diary.sqlite3'), { enableForeignKeyConstraints: false })
-  db.exec(await readFile(new URL('./fixtures/demo.sql', import.meta.url), 'utf8'))
-  db.prepare("UPDATE profiles SET zone='Asia/Kathmandu'").run()
-  const decemberCount = db.prepare("SELECT count(*) n FROM workouts WHERE date LIKE '2026-12-%'").get().n
-  db.close()
+  const decemberCount = createDemo(profile, db => {
+    db.prepare("UPDATE profiles SET zone='Asia/Kathmandu'").run()
+    return db.prepare("SELECT count(*) n FROM workouts WHERE date LIKE '2026-12-%'").get().n
+  })
 
   app = await _electron.launch({ args: [resolve('dist-desktop'), '--user-data-dir=' + profile] })
   const page = await app.firstWindow()

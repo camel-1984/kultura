@@ -150,14 +150,13 @@ export function TrainingOrbit({ groups, colorForDay, size, markers, selected, re
       started ??= now
       let moving = false
       for (const { state, start, target, active } of transitions) {
-        const elapsed = Math.min(1, (now - started) / (active ? 640 : 490))
+        const elapsed = Math.min(1, (now - started) / (active ? 460 : 340))
         if (elapsed === 1) {
           Object.assign(state, target)
           continue
         }
         moving = true
-        const progress = active && elapsed < 0.5 ? 8 * elapsed ** 4 :
-          1 - (1 - elapsed) ** 4 * (active ? 8 : 1)
+        const progress = active ? elapsed * elapsed * (3 - 2 * elapsed) : 1 - (1 - elapsed) ** 3
         state.morph = start.morph + (target.morph - start.morph) * progress
         state.lift = start.lift + (target.lift - start.lift) * progress
         state.opacity = start.opacity + (target.opacity - start.opacity) * progress

@@ -10,15 +10,18 @@ import { RecoveryGraph, type RecoveryPoint } from '../components/RecoveryGraph'
 import { Form, Field, DayField, Dialog, str, optional, maybeNum, useIdForEntry } from '../components/Forms'
 import { isDesktop, useDiary, useMutation, useStore } from '../store'
 import { formatDate, isDate } from '../dates'
-import { SHORT_NOTE_MAX_LENGTH, supplementArchived, supplementCovers, type Habit, type Recovery } from '../domain'
-const doseLabel = (habit: Habit) => habit.dose === null ? habit.name :
-  `${habit.name} · ${habit.dose.toLocaleString('ru-RU', { maximumSignificantDigits: 16 })} ${habit.unit === 'g' ? 'г' : 'шт.'}`
+import { SHORT_NOTE_MAX_LENGTH, displaySupplementDose, storedSupplementDose, supplementUnitLabels, supplementArchived, supplementCovers, type DisplaySupplementDose, type Habit, type Recovery } from '../domain'
+const doseLabel = (habit: Habit) => {
+  const { dose, unit } = displaySupplementDose(habit)
+  return dose === null ? habit.name : `${habit.name} · ${dose.toLocaleString('ru-RU', { maximumSignificantDigits: 16 })} ${supplementUnitLabels[unit]}`
+}
 
 function HabitEditor({ habit, anchor, close }: { habit?: Habit; anchor: HTMLElement; close: () => void }) {
   const id = useIdForEntry(habit?.id),
     mutate = useMutation()
   const { today, profile } = useDiary()
-  const [unit, setUnit] = useState(habit?.unit ?? 'g')
+  const displayed = habit ? displaySupplementDose(habit) : { dose: null, unit: 'g' as const }
+  const [unit, setUnit] = useState<DisplaySupplementDose['unit']>(displayed.unit)
   const [start, setStart] = useState(habit ? (habit.start ?? '') : today)
   return (
     <Dialog title={habit ? 'Изменить добавку' : 'Добавить добавку'} close={close} anchor={anchor}>
@@ -43,8 +46,7 @@ function HabitEditor({ habit, anchor, close }: { habit?: Habit; anchor: HTMLElem
               name: str(f, 'name'),
               kind: 'supplement',
               archived: Boolean(habit?.archived) && !habit?.end,
-              dose,
-              unit,
+              ...storedSupplementDose({ dose, unit }),
               autoMark: f.has('autoMark'),
               start: str(f, 'start'),
               end: optional(f, 'end'),
@@ -55,10 +57,10 @@ function HabitEditor({ habit, anchor, close }: { habit?: Habit; anchor: HTMLElem
       >
         <TextInput name="name" label="Название" required maxLength={100} defaultValue={habit?.name} />
         <div className="fields pair">
-          <Field name="dose" label="Количество" value={habit?.dose} min={0} max={1_000_000} step={unit === 'pcs' ? 1 : 0.001} />
+          <Field name="dose" label="Количество" value={displayed.dose} min={0} max={1_000_000} step={unit === 'g' ? 0.001 : 1} />
           <Picker name="unit" label="Единица" value={unit}
-            data={[{ value: 'g', label: 'г' }, { value: 'pcs', label: 'шт.' }]}
-            onChange={(value) => setUnit(value === 'pcs' ? 'pcs' : 'g')} />
+            data={Object.entries(supplementUnitLabels).map(([value, label]) => ({ value, label }))}
+            onChange={(value) => setUnit(value === 'pcs' || value === 'mg' ? value : 'g')} />
         </div>
         <div className="fields pair">
           <DayField name="start" label="Дата начала" value={start} min={profile?.diaryStartedOn ?? undefined} required onDateChange={setStart} />
@@ -106,12 +108,12 @@ function Day({ date, ready, onDraft }: { date: string; ready: boolean; onDraft: 
     (canMark(habit) || entry?.checks.includes(habit.id) || overrides.has(habit.id)))
   const initialMark = (habit: Habit) =>
     overrides.get(habit.id)?.taken ?? (entry?.checks.includes(habit.id) || (canMark(habit) && habit.autoMark))
-  const unitForDay = (habit: Habit) => overrides.get(habit.id)?.unit ?? habit.unit
-  const initialDose = (habit: Habit) => {
+  const quantityForDay = (habit: Habit) => {
     const saved = overrides.get(habit.id)
-    const dose = saved?.unit ? saved.dose : habit.dose
-    return dose?.toString().replace('.', ',') ?? ''
+    return displaySupplementDose(saved?.unit ? { dose: saved.dose, unit: saved.unit } : habit)
   }
+  const unitForDay = (habit: Habit) => quantityForDay(habit).unit
+  const initialDose = (habit: Habit) => quantityForDay(habit).dose?.toString().replace('.', ',') ?? ''
   const dosesChanged = supplements.some((habit) => canMark(habit) &&
     draftDoses[habit.id] !== undefined && draftDoses[habit.id] !== initialDose(habit))
   const marksChanged = supplements.some((habit) => canMark(habit) &&
@@ -134,7 +136,7 @@ function Day({ date, ready, onDraft }: { date: string; ready: boolean; onDraft: 
             const raw = (draftDoses[habit.id] ?? initialDose(habit)).trim()
             const dose = raw ? Number(raw.replace(',', '.')) : null
             const quantity = taken || Boolean(overrides.get(habit.id)?.unit) ||
-              draftDoses[habit.id] !== undefined ? { dose, unit } : undefined
+              draftDoses[habit.id] !== undefined ? storedSupplementDose({ dose, unit }) : undefined
             return { id: habit.id, taken, quantity }
           })
           await mutate({ kind: 'recovery', entry: { date, sleep, steps, note, supplementMarks: marks } })
@@ -172,10 +174,10 @@ function Day({ date, ready, onDraft }: { date: string; ready: boolean; onDraft: 
                     }} />
                   <div className="supplement-dose">
                     <Field name={habit.id} ariaLabel={`Количество: ${habit.name}`}
-                      min={0} max={1_000_000} step={unitForDay(habit) === 'pcs' ? 1 : 0.001}
+                      min={0} max={1_000_000} step={unitForDay(habit) === 'g' ? 0.001 : 1}
                       text={draftDoses[habit.id] ?? initialDose(habit)} disabled={!canMark(habit)}
                       onTextChange={(value) => setDraftDoses((current) => ({ ...current, [habit.id]: value }))} />
-                    <span>{unitForDay(habit) === 'g' ? 'г' : 'шт.'}</span>
+                    <span>{supplementUnitLabels[unitForDay(habit)]}</span>
                   </div>
                 </div>
               ))}

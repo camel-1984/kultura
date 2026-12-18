@@ -7,8 +7,10 @@ import { DiaryHistory } from '../components/DiaryHistory'
 import { Calendar } from '../components/Calendar'
 import { EntryDisclosure } from '../components/EntryDisclosure'
 import { EntryEditor } from '../components/DiaryForms'
+import { DiaryExport } from '../components/DiaryExport'
 import { formatDate, formatNumber, includesDate, isDate } from '../dates'
 import { ACCESSORY_ROUTINE_ID, stageLabels, metrics, type Measurement, type Metric, type Workout } from '../domain'
+import { observeSize } from '../observeSize'
 import { isDesktop, useDiary, useStore } from '../store'
 
 function formatValues(entry: Measurement) {
@@ -30,11 +32,7 @@ function SummaryLine({ label, short, detail }: { label: string; short: string; d
     const box = line.current!
     const full = probe.current!
     const measure = () => setCompact(full.getBoundingClientRect().width > box.getBoundingClientRect().width)
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(box)
-    observer.observe(full)
-    return () => observer.disconnect()
+    return observeSize(measure, box, full)
   }, [label, detail])
   return (
     <span className="summary-line" ref={line} title={label + ' · ' + detail}>
@@ -62,9 +60,6 @@ export function JournalPage() {
   if (ready && loadedDate !== selectedDate) setLoadedDate(selectedDate)
   const date = ready ? selectedDate : loadedDate
   const [editor, setEditor] = useState<Editor>()
-  const [histories, setHistories] = useState<Partial<Record<'weight' | 'rating', boolean>>>({})
-  const stage = data.stages.find((s) => includesDate(s, date))
-  const program = data.periods.find((p) => includesDate(p, date))
   const workouts = data.workouts.filter(({ date }) => date >= registered).reverse(),
     measures = data.measurements.filter(({ date }) => date >= registered).reverse()
   const dayName = (e: Workout) => data.days.find((d) => d.id === e.dayId)?.name ?? ''
@@ -76,20 +71,21 @@ export function JournalPage() {
   const workoutSlotsFilled = dayWorkouts.some((w) => w.dayId !== ACCESSORY_ROUTINE_ID) &&
     (!hasAccessoryOption || dayWorkouts.some((w) => w.dayId === ACCESSORY_ROUTINE_ID))
   const month = date.slice(0, 7)
-  const dates = [
-    ...new Set(
-      [...workouts, ...measures].map((e) => e.date).filter((d) => d.startsWith(month)),
-    ),
-  ]
-    .sort()
-    .reverse()
-  const summary = [
-    ['Этап питания', stage ? <SummaryLine label={stageLabels[stage.stage]}
-      short={stage.stage === 'maintenance' ? 'Maint.' : stageLabels[stage.stage]}
-      detail={formatNumber(stage.weight) + '\u00a0кг'} /> : 'Нет этапа'],
-    ['Программа', summaryValue((data.programs.find((p) => p.id === program?.programId)?.name ?? 'Нет программы')
-      .replace(/\s*\/\s*/g, ' / '))],
-  ] as const
+  const byDate = new Map<string, { label: string; short: string }[]>()
+  function add(date: string, label: string, short = label) {
+    const entries = byDate.get(date)
+    if (entries) entries.push({ label, short })
+    else byDate.set(date, [{ label, short }])
+  }
+  for (const workout of workouts) {
+    if (!workout.date.startsWith(month)) continue
+    const label = dayName(workout)
+    add(workout.date, label, label.length > 14 ? workoutInitials(label) || label : label)
+  }
+  for (const { date, values } of measures) {
+    if (date.startsWith(month)) add(date, values.weight === undefined ? 'Обхваты' : formatNumber(values.weight) + '\u00a0кг')
+  }
+  const dates = [...byDate.keys()].sort().reverse()
   return (
     <>
       <div className="page-top">
@@ -105,68 +101,7 @@ export function JournalPage() {
           </Button>
         </div>
       </div>
-      <section className="journal-overview">
-        <h2>Сводка на {formatDate(date)}</h2>
-        <dl className="summary summary-large-values journal-summary">
-          {summary.map(([k, v]) => (
-            <div key={k}>
-              <dt>{k}</dt>
-              <dd>{v}</dd>
-            </div>
-          ))}
-          {([
-            {
-              kind: 'rating',
-              label: 'Последняя тренировка',
-              chartLabel: 'график оценок',
-              value: currentWorkout
-                ? <SummaryLine label={dayName(currentWorkout)} short={workoutInitials(dayName(currentWorkout))}
-                  detail={formatDate(currentWorkout.date, true)} />
-                : 'Нет тренировок',
-            },
-            {
-              kind: 'weight',
-              label: 'Масса',
-              chartLabel: 'график массы',
-              value: currentWeight
-                ? formatNumber(currentWeight.values.weight!) + '\u00a0кг · ' + formatDate(currentWeight.date, true)
-                : 'Нет замеров',
-            },
-          ] as const).map(({ kind, label, chartLabel, value }) => (
-            <div key={kind} className={kind + '-card chart-card'}>
-              <dt>
-                <button
-                  type="button"
-                  className="weight-toggle"
-                  aria-expanded={histories[kind] === true}
-                  aria-controls={kind + '-history'}
-                  onClick={() => setHistories((current) => ({ ...current, [kind]: !current[kind] }))}
-                >
-                  {label}<span className="sr-only"> · {chartLabel}</span>
-                  <span className="weight-chevron" aria-hidden="true" />
-                </button>
-              </dt>
-              <dd>{typeof value === 'string' ? summaryValue(value) : value}</dd>
-            </div>
-          ))}
-        </dl>
-        {(['weight', 'rating'] as const).map((kind) => (
-          <div
-            key={kind}
-            id={kind + '-history'}
-            className="weight-disclosure chart-disclosure"
-            data-open={histories[kind] === true}
-            aria-hidden={histories[kind] !== true}
-            inert={histories[kind] !== true}
-          >
-            <div className="weight-clip">
-              {histories[kind] !== undefined && (
-                <DiaryHistory kind={kind} to={date} through={date > data.today ? date : data.today} revision={data.revision} />
-              )}
-            </div>
-          </div>
-        ))}
-      </section>
+      <JournalOverview date={date} workout={currentWorkout} weight={currentWeight} />
       <div className="columns calendar-layout journal-calendar">
         <Calendar
           today={data.today}
@@ -230,17 +165,7 @@ export function JournalPage() {
         ) : (
           <ul className="rows">
             {dates.map((d) => {
-              const entries = [
-                ...workouts.filter((w) => w.date === d).map((w) => {
-                  const label = dayName(w)
-                  const short = label.length > 14 ? workoutInitials(label) || label : label
-                  return { label, short }
-                }),
-                ...measures.filter((m) => m.date === d).map((m) => {
-                  const label = m.values.weight === undefined ? 'Обхваты' : formatNumber(m.values.weight) + '\u00a0кг'
-                  return { label, short: label }
-                }),
-              ]
+              const entries = byDate.get(d)!
               const full = entries.map(({ label }) => label).join(' · ')
               const compact = entries.length > 1 && full.length > 32
               return (
@@ -266,5 +191,91 @@ export function JournalPage() {
         />
       )}
     </>
+  )
+}
+
+function JournalOverview({ date, workout: currentWorkout, weight: currentWeight }: {
+  date: string
+  workout?: Workout
+  weight?: Measurement
+}) {
+  const data = useDiary()
+  const name = data.days.find((d) => d.id === currentWorkout?.dayId)?.name ?? ''
+  const [exportAnchor, setExportAnchor] = useState<HTMLElement>()
+  const [histories, setHistories] = useState<Partial<Record<'weight' | 'rating', boolean>>>({})
+  const stage = data.stages.find((s) => includesDate(s, date))
+  const program = data.periods.find((p) => includesDate(p, date))
+  const summary = [
+    ['Этап питания', stage ? <SummaryLine label={stageLabels[stage.stage]}
+      short={stage.stage === 'maintenance' ? 'Maint.' : stageLabels[stage.stage]}
+      detail={formatNumber(stage.weight) + '\u00a0кг'} /> : 'Нет этапа'],
+    ['Программа', summaryValue((data.programs.find((p) => p.id === program?.programId)?.name ?? 'Нет программы')
+      .replace(/\s*\/\s*/g, ' / '))],
+  ] as const
+  return (
+    <section className="journal-overview">
+      <h2>{isDesktop ? <button type="button" className="summary-export" aria-description="Выгрузить всё"
+        onClick={(event) => setExportAnchor(event.currentTarget)}>Сводка</button> : 'Сводка'} на {formatDate(date)}</h2>
+      {exportAnchor && <DiaryExport anchor={exportAnchor} close={() => setExportAnchor(undefined)} />}
+      <dl className="summary summary-large-values journal-summary">
+        {summary.map(([k, v]) => (
+          <div key={k}>
+            <dt>{k}</dt>
+            <dd>{v}</dd>
+          </div>
+        ))}
+        {([
+          {
+            kind: 'rating',
+            label: 'Последняя тренировка',
+            chartLabel: 'график оценок',
+            value: currentWorkout
+              ? <SummaryLine label={name} short={workoutInitials(name)}
+                detail={formatDate(currentWorkout.date, true)} />
+              : 'Нет тренировок',
+          },
+          {
+            kind: 'weight',
+            label: 'Масса',
+            chartLabel: 'график массы',
+            value: currentWeight
+              ? formatNumber(currentWeight.values.weight!) + '\u00a0кг · ' + formatDate(currentWeight.date, true)
+              : 'Нет замеров',
+          },
+        ] as const).map(({ kind, label, chartLabel, value }) => (
+          <div key={kind} className={kind + '-card chart-card'}>
+            <dt>
+              <button
+                type="button"
+                className="weight-toggle"
+                aria-expanded={histories[kind] === true}
+                aria-controls={kind + '-history'}
+                onClick={() => setHistories((current) => ({ ...current, [kind]: !current[kind] }))}
+              >
+                {label}<span className="sr-only"> · {chartLabel}</span>
+                <span className="weight-chevron" aria-hidden="true" />
+              </button>
+            </dt>
+            <dd>{typeof value === 'string' ? summaryValue(value) : value}</dd>
+          </div>
+        ))}
+      </dl>
+      {(['weight', 'rating'] as const).map((kind) => (
+        <div
+          key={kind}
+          id={kind + '-history'}
+          className="weight-disclosure chart-disclosure"
+          data-open={histories[kind] === true}
+          aria-hidden={histories[kind] !== true}
+          inert={histories[kind] !== true}
+        >
+          <div className="weight-clip">
+            {histories[kind] !== undefined && (
+              <DiaryHistory kind={kind} to={date} through={date > data.today ? date : data.today} revision={data.revision} />
+            )}
+          </div>
+        </div>
+      ))}
+    </section>
   )
 }

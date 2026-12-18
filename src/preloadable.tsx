@@ -15,7 +15,7 @@ export function preloadable<Props extends object>(load: () => Promise<{ default:
       return <Component {...props} />
     },
     preload() {
-      void prepare().catch(() => {})
+      return prepare().catch(() => undefined)
     },
   }
 }

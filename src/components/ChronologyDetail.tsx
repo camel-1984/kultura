@@ -1,6 +1,6 @@
 import { memo, type ReactNode } from 'react'
 import { formatNumber, includesDate } from '../dates'
-import { metrics, stageLabels, supplementCovers, type Metric, type State } from '../domain'
+import { metrics, stageLabels, supplementCovers, displaySupplementDose, supplementUnitLabels, type Metric, type State } from '../domain'
 import type { ChronologyDay } from './chronologyData'
 
 function Detail({ title, children }: { title: string; children: ReactNode }) {
@@ -83,8 +83,8 @@ export const ChronologyDetail = memo(function ChronologyDetail({ day, date, diar
           const override = day.overrides.find((entry) => entry.habit === habit.id)
           const status = override ? (override.taken ? 'Принято' : 'Пропущено') :
             recovery?.checks.includes(habit.id) ? 'Принято' : ''
-          const quantity = override?.taken && override.dose !== null && override.unit
-            ? ` · ${formatNumber(override.dose)} ${override.unit === 'g' ? 'г' : 'шт.'}` : ''
+          const displayed = override?.taken && override.unit ? displaySupplementDose({ dose: override.dose, unit: override.unit }) : null
+          const quantity = displayed && displayed.dose !== null ? ` · ${formatNumber(displayed.dose)} ${supplementUnitLabels[displayed.unit]}` : ''
           return <li key={habit.id}><strong>{habit.name}{quantity}</strong>{status && <span>{status}</span>}</li>
         })}</ul> : <NoData>Добавок нет</NoData>}
       </Detail>

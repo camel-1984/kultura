@@ -1,0 +1,196 @@
+.bludo {
+  --bludo-paper: var(--paper);
+  --bludo-surface: var(--card);
+  --bludo-ink: var(--ink);
+  --bludo-muted: var(--muted);
+  --bludo-accent: var(--action-fill);
+  --bludo-edge: var(--line);
+  --bludo-button: var(--action-fill);
+  --bludo-panel: var(--card);
+  --bludo-shade: rgb(0 0 0 / 26%);
+  --bludo-radius: 12px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  min-height: 365px;
+  margin: 0;
+  background: var(--bludo-paper);
+  color: var(--bludo-ink);
+  font: 400 14px/normal 'Golos Text Variable', sans-serif;
+}
+
+[data-kultura-appearance='alternative'] .bludo {
+  --bludo-panel: var(--raised, var(--card));
+  --bludo-shade: rgb(0 0 0 / 44%);
+}
+
+.bludo-header {
+  width: min(100%, 950px);
+  margin-inline: auto;
+  padding-inline: 25px;
+  flex: none;
+  padding-top: clamp(31px, calc(3vh + 18px), 52px);
+  padding-bottom: 5.5px;
+}
+
+.bludo :is(h1, h2) {
+  margin: 0;
+  color: var(--blue);
+  font-family: inherit;
+  font-weight: 750;
+  line-height: 1.15;
+  letter-spacing: -0.045em;
+}
+.bludo h1 { font-size: 47px; }
+.photo-diary-title-dot { color: var(--red); }
+.bludo h2 { font-size: 24px; letter-spacing: -0.025em; }
+
+.bludo-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding-block: 3px;
+}
+.bludo-header-actions { margin-left: auto; display: flex; align-items: stretch; gap: 7px; }
+.bludo-header-actions a, .bludo-header-actions a:hover { text-decoration: none; }
+.bludo svg { width: 16px; height: 16px; flex: none; }
+.bludo .photo-diary-mark { font-size: 32px; line-height: 1; flex: none; }
+
+.bludo-scroll {
+  overflow: auto;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+}
+.bludo-button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 5px 10px;
+  border: 1px solid var(--bludo-edge);
+  border-radius: 0.45rem;
+  background: var(--card);
+  color: var(--blue);
+  font: 600 15px/1.2 "Golos Text Variable", sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.bludo-button:hover:not(:disabled) { background: var(--selected); }
+.bludo-button:disabled { opacity: .54; cursor: default; }
+.bludo-primary { color: var(--on-action); background: var(--bludo-button); border-color: transparent; min-height: 38px; padding-inline: 14px; }
+.bludo-primary:hover:not(:disabled) { background: var(--action-hover, var(--bludo-button)); }
+.bludo :is(a, button, input):focus-visible { outline: 2px solid var(--bludo-accent); outline-offset: 2px; }
+
+.bludo-center {
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+  width: min(calc(100% - 30px), 440px);
+  margin: clamp(28px, 10vh, 96px) auto 20px;
+  text-align: center;
+}
+.bludo-center p { margin: 0; color: var(--bludo-muted); }
+.bludo-empty { background: var(--bludo-surface); padding: 34px 24px; border: 1px solid var(--bludo-edge); border-radius: 22px; }
+.bludo-empty .photo-diary-mark { font-size: 42px; margin-bottom: 5px; }
+.bludo-error { color: var(--red); font-size: 13px; overflow-wrap: anywhere; }
+.bludo-drop { position: absolute; inset: 9px; border: 2px dashed var(--bludo-accent); border-radius: 18px; pointer-events: none; display: grid; place-items: end center; }
+.bludo-drop span { display: flex; gap: 8px; align-items: center; margin-bottom: 18px; border: 1px solid var(--bludo-accent); border-radius: 25px; padding: 8px 15px; background: var(--bludo-surface); }
+
+.bludo-dialog {
+  color: var(--bludo-ink);
+  background: var(--bludo-panel);
+  width: min(calc(100% - 28px), var(--bludo-dialog-width, 510px));
+  max-height: calc(100dvh - 40px);
+  overflow: auto;
+  padding: 22px;
+  border: 1px solid var(--bludo-edge);
+  border-radius: 0.85rem;
+  box-shadow: 0 22px 44px var(--menu-shadow);
+}
+.bludo-dialog[data-presentation='picker'] { --bludo-dialog-width: 790px; }
+.bludo-dialog[open][data-presentation='picker'] { display: flex; flex-direction: column; height: min(715px, calc(100dvh - 40px)); }
+.bludo-dialog[data-presentation='picker'] > :not(.bludo-picker) { flex: none; }
+.bludo-dialog[data-presentation='import'] { --bludo-dialog-width: 360px; }
+.bludo-dialog[data-presentation='trash'] {
+  --bludo-dialog-width: 448px;
+  padding: 24px;
+  text-align: center;
+}
+.bludo-dialog::backdrop { background: var(--bludo-shade); }
+.bludo-dialog[open], .bludo-dialog[open]::backdrop { animation: bludo-dialog-appear 200ms ease-in-out both; }
+@keyframes bludo-dialog-appear { from { opacity: 0; } to { opacity: 1; } }
+.bludo-dialog[open][data-closing] { animation-name: bludo-dialog-disappear; }
+.bludo-dialog[open][data-closing]::backdrop {
+  --bludo-close-opacity: var(--bludo-backdrop-close-opacity);
+  animation-name: bludo-dialog-disappear;
+}
+@keyframes bludo-dialog-disappear {
+  from { opacity: var(--bludo-close-opacity, 1); }
+  to { opacity: 0; }
+}
+.bludo-dialog > h2 { margin-bottom: 16px; }
+.bludo-dialog[data-presentation='picker'] > h2 { margin-bottom: 13px; }
+.bludo-dialog[data-presentation='trash'] > h2 { font-size: 24px; margin-block: 0 22px; }
+.bludo-dialog-footer { display: flex; align-items: center; gap: 9px; justify-content: flex-end; }
+.bludo-dialog-footer .bludo-button { min-height: 36px; padding: 7px 13px; }
+.bludo-dialog[data-presentation='trash'] .bludo-dialog-footer,
+.photo-diary-dialog .photo-diary-date-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: min(100%, 288px);
+  margin-inline: auto;
+  gap: 12px;
+}
+.bludo-dialog[data-presentation='trash'] .bludo-dialog-footer .bludo-button {
+  min-height: 40px;
+}
+
+.bludo-picker-footer { margin-top: 26px; }
+.bludo-picker { flex: 1 1 auto; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); }
+.bludo-gallery, .bludo-picker-message {
+  background: var(--bludo-paper);
+  border: 1px solid var(--bludo-edge);
+  border-radius: 11px;
+  margin: 0;
+}
+.bludo-gallery-item {
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: var(--bludo-surface);
+  color: var(--bludo-muted);
+  aspect-ratio: 1;
+  width: 100%;
+  border: 1px solid var(--bludo-edge);
+  border-radius: 8px;
+  padding: 0;
+  cursor: pointer;
+}
+.bludo-gallery-item img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.bludo img[data-failed] { visibility: hidden; }
+.bludo-picker-message { display: grid; place-content: center; justify-items: center; gap: 7px; height: 100%; padding: 12px; color: var(--bludo-muted); text-align: center; }
+.bludo-picker-message strong { color: var(--bludo-ink); }
+.bludo-picker-message > svg { width: 24px; height: 24px; }
+.bludo-gallery { padding: 8px; }
+.bludo-gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(87px, 1fr)); gap: 8px; }
+.bludo-gallery-item[aria-pressed='true']::after { position: absolute; inset: 0; content: ''; border: 2px solid var(--bludo-accent); border-radius: inherit; }
+.bludo-dialog[data-presentation="trash"] .bludo-primary { background: var(--danger-fill); color: var(--on-danger); }
+.bludo-dialog[data-presentation="trash"] .bludo-primary:hover:not(:disabled) { background: var(--danger-hover); }
+.bludo-gallery-check { position: absolute; top: 5px; right: 5px; display: grid; place-items: center; width: 23px; height: 23px; border-radius: 50%; background: var(--bludo-button); color: var(--on-action); }
+.bludo-gallery-end { min-height: 1px; color: var(--bludo-muted); text-align: center; }
+
+.bludo-importing { display: flex; justify-content: center; align-items: center; gap: 10px; font-weight: 600; }
+.bludo-spinner { width: 17px; height: 17px; border: 2px solid var(--bludo-edge); border-top-color: var(--bludo-accent); border-radius: 50%; animation: bludo-spin 850ms linear infinite; }
+@keyframes bludo-spin { to { rotate: 360deg; } }
+
+@media (max-width: 620px) {
+  .bludo-header { padding-inline: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bludo-spinner, .bludo-dialog[open], .bludo-dialog[open]::backdrop,
+  .bludo-dialog[open][data-closing], .bludo-dialog[open][data-closing]::backdrop { animation: none; }
+}

@@ -1,6 +1,6 @@
 import { chmodSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
+import { DatabaseSync, type SQLInputValue, type StatementSync } from 'node:sqlite'
 import { SQLiteSyncDialect } from 'drizzle-orm/sqlite-core'
 import type { Connection } from '../server/data.js'
 
@@ -22,6 +22,8 @@ const migrations = [
   ['0014_accessory_routine.sql'],
   ['0015_accessory_label.sql'],
   ['0016_extras_label.sql'],
+  ['0017_program_history_labels.sql'],
+  ['0018_caffeine_dose.sql'],
 ]
 
 export function openDiary(path: string, folder: URL) {
@@ -33,24 +35,36 @@ export function openDiary(path: string, folder: URL) {
     const version = Number(sqlite.prepare('PRAGMA user_version').get()?.user_version)
     if (version > migrations.length) throw new Error('Для этой базы нужна более новая версия Культуры.')
     for (let i = version; i < migrations.length; i++) {
+      const rebuild = migrations[i].includes('0017_program_history_labels.sql')
+      if (rebuild) sqlite.exec('PRAGMA foreign_keys = OFF')
       sqlite.exec('BEGIN IMMEDIATE')
       try {
         for (const file of migrations[i]) sqlite.exec(readFileSync(new URL(file, folder), 'utf8'))
+        if (rebuild && sqlite.prepare('PRAGMA foreign_key_check').get()) throw new Error('Нарушены связи записей.')
         sqlite.exec(`PRAGMA user_version = ${i + 1}; COMMIT;`)
       } catch (error) {
         sqlite.exec('ROLLBACK')
         throw error
+      } finally {
+        if (rebuild) sqlite.exec('PRAGMA foreign_keys = ON')
       }
     }
   } catch (error) {
     sqlite.close()
     throw error
   }
+  const statements = new Map<string, StatementSync>()
   const connection: Connection = {
     async execute(query) {
       const { sql, params } = dialect.sqlToQuery(query)
       const args = params.map((value) => typeof value === 'boolean' ? Number(value) : value as SQLInputValue)
-      return { rows: sqlite.prepare(sql).all(...args) }
+      let statement = statements.get(sql)
+      if (!statement) {
+        statement = sqlite.prepare(sql)
+        if (statements.size >= 64) statements.delete(statements.keys().next().value!)
+        statements.set(sql, statement)
+      }
+      return { rows: statement.all(...args) }
     },
   }
   return {
@@ -67,6 +81,7 @@ export function openDiary(path: string, folder: URL) {
       }
     },
     close() {
+      statements.clear()
       sqlite.close()
     },
   }

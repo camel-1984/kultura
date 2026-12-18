@@ -12,6 +12,7 @@ export function createPrivateNotes(cx: Connection) {
   }
 
   return {
+    get unlocked() { return key !== undefined },
     lock,
     unlock(nextKey: Buffer) {
       lock()

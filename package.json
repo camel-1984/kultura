@@ -1,7 +1,7 @@
 {
   "name": "kultura",
   "private": true,
-  "version": "2.1.1",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "concurrently -k \"npm:dev:api\" \"npm:dev:web\"",
@@ -20,6 +20,8 @@
     "package:mac": "npm run build:desktop && node scripts/package-desktop.mjs",
     "test:desktop:calendar": "npm run build:desktop && node scripts/calendar-rollover-test.mjs",
     "test:desktop:statistics": "npm run build:desktop && node scripts/training-statistics-test.mjs",
+    "test:desktop:bludo": "npm run build:desktop && node scripts/bludo-test.mjs",
+    "test:desktop:gallery": "npm run build:desktop && node scripts/gallery-test.mjs",
     "test:desktop": "npm run build:desktop && node scripts/browser-test.mjs --desktop"
   },
   "dependencies": {

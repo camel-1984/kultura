@@ -1,15 +1,28 @@
+import { useEffect, useState } from 'react'
+import { Button } from '@mantine/core'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Picker } from '../components/Picker'
 import { LoadingRegion } from '../components/Skeleton'
 import { ProgressResultsSkeleton } from '../components/PageSkeleton'
 import { DayField } from '../components/Forms'
-import { metrics, type Metric } from '../domain'
+import { DateRangeExport } from '../components/DateRangeExport'
+import { metrics, type Metric, type State } from '../domain'
 import { formatNumber, formatDate } from '../dates'
-import { isDesktop, useDiary, useStore, queryRange } from '../store'
+import { downloadMarkdown } from '../download'
+import { markdownTable, markdownSection } from '../../shared/markdownExport'
+import { api, isDesktop, useDiary, useStore, queryRange } from '../store'
+import { galleryScreen, prepareGallery } from '../photoDiaryScreen'
 export default function ProgressPage() {
   const d = useDiary(),
     [p, setP] = useSearchParams()
   const { ready, error } = useStore()
+  useEffect(() => {
+    if (!isDesktop || !ready) return
+    const idle = window.requestIdleCallback(() => { void galleryScreen.preload() })
+    return () => window.cancelIdleCallback(idle)
+  }, [ready])
+  const gallery = '/progress/gallery' + (p.size ? '?' + p.toString() : '')
+  const [exportAnchor, setExportAnchor] = useState<HTMLElement>()
   const metric = (Object.hasOwn(metrics, p.get('metric') ?? '') ? p.get('metric') : 'weight') as Metric
   const { from, to } = queryRange('/progress', p.toString(), d.today, d.profile?.diaryStartedOn)
   function set(k: string, v: string) {
@@ -25,12 +38,36 @@ export default function ProgressPage() {
   const last = series.at(-1)?.values[metric],
     first = series[0]?.values[metric]
   const unit = metric === 'weight' ? 'кг' : 'см'
+  async function exportMeasurements(from: string, to: string) {
+    const history = await api<State>('state?' + new URLSearchParams({ from, to }))
+    const measurements = history.measurements.filter((m) => m.date >= from && m.date <= to)
+    if (!measurements.length) throw new Error('За этот период замеров нет.')
+    const sections = (Object.keys(metrics) as Metric[]).map((key) => {
+      const unit = key === 'weight' ? 'кг' : 'см'
+      const rows = measurements.flatMap((m) => {
+        const value = m.values[key]
+        return value === undefined ? [] : [{ date: m.date, value }]
+      })
+      return markdownSection(metrics[key], [markdownTable([['Дата', (row) => row.date], [`Значение, ${unit}`, (row) => row.value]], rows)])
+    }).filter(Boolean)
+    downloadMarkdown('Прогресс.md', ['# Прогресс', `Период: ${from} — ${to}. Фактические замеры.`, ...sections].join('\n\n') + '\n')
+  }
   return (
     <>
       <Link className="back" to={isDesktop && !p.has('to') ? '/' : '/?date=' + to}>
         ← Дневник
       </Link>
-      <h1>Прогресс</h1>
+      <div className="page-top">
+        <h1>Прогресс</h1>
+        <div className="actions">
+          <Button variant="default" disabled={!ready} onClick={(event) => setExportAnchor(event.currentTarget)}>Выгрузить прогресс</Button>
+          {isDesktop && <Button variant="default" component={Link} className="gallery-link"
+            to={gallery} data-bludo-motion="enter"
+            onPointerEnter={prepareGallery} onFocus={prepareGallery}>Поза</Button>}
+        </div>
+      </div>
+      {exportAnchor && <DateRangeExport fromDefault={d.profile?.diaryStartedOn ?? d.today} today={d.today}
+        title="Выгрузить прогресс" anchor={exportAnchor} close={() => setExportAnchor(undefined)} download={exportMeasurements} />}
       <div className="panel progress-filters">
         <Picker
           label="Показатель"

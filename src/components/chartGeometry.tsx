@@ -1,3 +1,5 @@
+import { formatNumber } from '../dates'
+
 export const chartFrame = { top: 12, bottom: 158, height: 188 }
 
 export function valueScale(values: number[], minimumStep: number, fromZero = false) {
@@ -26,4 +28,23 @@ export function smoothLine(points: { x: number; y: number }[]) {
     const middle = (previous.x + point.x) / 2
     return `C ${middle} ${previous.y} ${middle} ${point.y} ${point.x} ${point.y}`
   }).join(' ')
+}
+
+export function ChartGrid({ left, right, ticks, y }: {
+  left: number
+  right: number
+  ticks: number[]
+  y: (value: number) => number
+}) {
+  return (
+    <>
+      {ticks.map((value) => (
+        <g key={value}>
+          <line className="chart-grid" x1={left} x2={right} y1={y(value)} y2={y(value)} />
+          <text x={left - 8} y={y(value) + 4} textAnchor="end">{formatNumber(value)}</text>
+        </g>
+      ))}
+      <line className="chart-axis" x1={left} x2={left} y1={chartFrame.top} y2={chartFrame.bottom} />
+    </>
+  )
 }

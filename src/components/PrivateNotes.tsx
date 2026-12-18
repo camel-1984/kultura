@@ -3,9 +3,11 @@ import { useEffect, useState } from 'react'
 import { Button, Textarea, TextInput } from '@mantine/core'
 import { formatNoteDate } from '../dates'
 import { downloadMarkdown } from '../download'
+import { markdownNoteDate, markdownText } from '../../shared/markdownExport'
 import { PRIVATE_NOTE_MAX_LENGTH, type PrivateNote } from '../domain'
 import { api } from '../store'
 import { DayField, Dialog, Form, str, InvalidFields, useIdForEntry } from './Forms'
+import { DateRangeExport } from './DateRangeExport'
 
 type Response = { entries: PrivateNote[] | null }
 
@@ -125,24 +127,15 @@ function PrivateNotesExport({ entries, fromDefault, today, zone, anchor, close }
   anchor: HTMLElement
   close: () => void
 }) {
-  const [fromDate, setFromDate] = useState(fromDefault)
   return (
-    <Dialog title="Выгрузить записи" anchor={anchor} close={close}>
-      <Form label="Скачать .md" submit={async (fields) => {
-        const from = str(fields, 'from'), to = str(fields, 'to')
-        if (to < from) throw new InvalidFields(['to'])
+    <DateRangeExport fromDefault={fromDefault} today={today} anchor={anchor} close={close}
+      download={(from, to) => {
         const sections = entries.filter(({ date }) => date >= from && date <= to)
-          .map(({ date, note, createdAt }) => `## ${formatNoteDate(date, createdAt, zone)}\n\n${note}`)
+          .sort((a, b) => a.date.localeCompare(b.date) || (a.createdAt ?? '').localeCompare(b.createdAt ?? ''))
+          .map(({ date, note, createdAt }) => `## ${markdownNoteDate(date, createdAt, zone)}\n\n${markdownText(note)}`)
         if (!sections.length) throw new Error('За этот период записей нет.')
-        downloadMarkdown('Записи.md', ['# Записи', ...sections].join('\n\n') + '\n')
-        close()
-      }}>
-        <div className="fields pair">
-          <DayField name="from" label="Начало" value={fromDefault} min={fromDefault} max={today} onDateChange={setFromDate} required />
-          <DayField name="to" label="Конец" value={today} min={fromDate} max={today} required />
-        </div>
-      </Form>
-    </Dialog>
+        downloadMarkdown('Записи.md', ['# Записи', `Период: ${from} — ${to}. Часовой пояс: ${zone}.`, ...sections].join('\n\n') + '\n')
+      }} />
   )
 }
 

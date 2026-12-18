@@ -1,11 +1,10 @@
 import { _electron, expect } from '@playwright/test'
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import { createDemo } from './fixtures/demo.mjs'
 
-const fixture = await readFile(new URL('./fixtures/demo.sql', import.meta.url), 'utf8')
 const screenshots = process.env.KULTURA_STATISTICS_SCREENSHOTS
 const longTitle = 'Темповая тренировка с непривычно длинным названием архивного дня номер '
 
@@ -13,11 +12,7 @@ async function run(prepare, test) {
   const profile = await mkdtemp(join(tmpdir(), 'kultura-statistics-test-'))
   let app
   try {
-    const database = new DatabaseSync(join(profile, 'diary.sqlite3'), { enableForeignKeyConstraints: false })
-    database.exec(fixture)
-    const expected = prepare(database)
-    assert.deepEqual(database.prepare('PRAGMA foreign_key_check').all(), [])
-    database.close()
+    const expected = createDemo(profile, prepare)
     app = await _electron.launch({ args: [resolve('dist-desktop'), '--user-data-dir=' + profile] })
     const page = await app.firstWindow()
     const heading = page.getByRole('heading', { name: 'Статистика', exact: true })

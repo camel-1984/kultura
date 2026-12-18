@@ -204,7 +204,7 @@ export function ProgramPage() {
   const [pending, setPending] = useState('')
   const [error, setError] = useState('')
   const p = d.programs.find((p) => p.id === id)
-  if (!p) return <NotFoundPage />
+  if (!p || p.hidden) return <NotFoundPage />
   const programDays = d.days.filter((day) => day.programId === p.id)
   const versions = d.versions.filter((v) => v.programId === p.id)
   const versionLabel = (version: Version) => 'Версия от ' + formatTimestamp(version.activatedAt, d.profile!.zone)

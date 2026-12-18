@@ -1,8 +1,9 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, powerMonitor, protocol, session } from 'electron'
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { appearanceChannels, appearances } from '../shared/appearance.js'
+import { bludoDropChannel } from '../shared/bludo.js'
 import { createLocalApi } from './api.js'
 import { createAppearance } from './appearance.js'
 import { openDiary } from './db.js'
@@ -24,7 +25,9 @@ protocol.registerSchemesAsPrivileged([{
 }])
 
 app.setName('Культура')
-const userData = app.commandLine.getSwitchValue('user-data-dir') || join(app.getPath('appData'), 'Культура')
+const preview = app.isPackaged && existsSync(join(process.resourcesPath, 'kultura-preview'))
+const userData = app.commandLine.getSwitchValue('user-data-dir') ||
+  join(app.getPath('appData'), preview ? 'Культура (демо)' : 'Культура')
 mkdirSync(userData, { recursive: true, mode: 0o700 })
 app.setPath('userData', userData)
 
@@ -76,10 +79,14 @@ function openWindow(
     showWhenReady()
   })
   window.once('closed', () => onAppearanceReady.delete(contentsId))
-  void window.loadURL(appOrigin + '/').catch(() => {
+  const demo = app.commandLine.hasSwitch('user-data-dir')
+  const initialPath = demo && app.commandLine.hasSwitch('preview-gallery') ? '/progress/gallery'
+    : demo && app.commandLine.hasSwitch('preview-bludo') ? '/nutrition/bludo' : '/'
+  void window.loadURL(appOrigin + initialPath).catch(() => {
     dialog.showErrorBox('Культура', 'Не удалось открыть окно приложения.')
     app.quit()
   })
+  return window
 }
 
 async function start() {
@@ -122,7 +129,9 @@ async function start() {
     permission === 'clipboard-sanitized-write' && URL.canParse(origin) && isLocalUrl(new URL(origin)))
   localSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] },
     (_details, reply) => reply({ cancel: true }))
-  const api = createLocalApi(db)
+  const api = createLocalApi(db, app.getPath('userData'))
+  ipcMain.handle(bludoDropChannel, (event, paths: unknown) =>
+    event.senderFrame === event.sender.mainFrame && isAppearanceFrame(event.senderFrame) ? api.photoDrop(paths) : [])
   app.on('browser-window-created', (_event, window) => window.on('closed', api.lockPrivateNotes))
   localSession.protocol.handle(scheme, async (request) => {
     const url = new URL(request.url)
@@ -173,7 +182,9 @@ async function start() {
     if (window.isMinimized()) window.restore()
     window.focus()
   })
-  open()
+  open().once('show', () => {
+    void api.preparePhotoStorage().catch(error => console.error('Не удалось обновить метаданные фотодневника:', error instanceof Error ? error.message : 'Ошибка'))
+  })
 }
 
 if (!app.requestSingleInstanceLock()) {

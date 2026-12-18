@@ -1,9 +1,9 @@
 import { _electron, expect } from '@playwright/test'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { DatabaseSync } from 'node:sqlite'
+import { createDemo } from './fixtures/demo.mjs'
 
 export async function checkAppearance() {
   const launcher = mkdtempSync(join(tmpdir(), 'kultura-appearance-launcher-'))
@@ -60,12 +60,7 @@ export async function checkAppearance() {
     await expect(page.getByRole('heading', { name: 'Регистрация владельца', exact: true })).toBeVisible()
     await app.close()
     for (const suffix of ['', '-shm', '-wal']) rmSync(join(profile, 'diary.sqlite3' + suffix), { force: true })
-    const db = new DatabaseSync(join(profile, 'diary.sqlite3'), { enableForeignKeyConstraints: false })
-    try {
-      db.exec(readFileSync(new URL('./fixtures/demo.sql', import.meta.url), 'utf8'))
-    } finally {
-      db.close()
-    }
+    createDemo(profile)
 
     const profileLink = () => page.getByRole('navigation', { name: 'Основная навигация' }).getByRole('link', { name: 'Профиль' })
     const toggle = () => page.getByRole('button', { name: 'Атлет', exact: true })

@@ -1,7 +1,7 @@
 import { _electron, chromium, expect } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdtempSync } from 'node:fs'
-import { readFile, rm } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -9,6 +9,8 @@ import { withStack } from './test-stack.mjs'
 import { checkAppearance } from './appearance-test.mjs'
 const native = process.argv.includes('--desktop')
 const focusedNotes = native && process.argv.includes('--notes-export')
+const focusedProgress = native && process.argv.includes('--progress-export')
+const focusedDiaryExport = native && process.argv.includes('--diary-export')
 const focusedCatalog = native && process.argv.includes('--catalog')
 const focusedPrograms = native && process.argv.includes('--program-notes')
 const focusedRecovery = process.argv.includes('--recovery')
@@ -20,7 +22,7 @@ if (focusedAppearance) {
   await checkAppearance()
   process.exit(0)
 }
-if (native && !process.env.KULTURA_EXECUTABLE && !review && !focusedNotes && !focusedCatalog && !focusedPrograms && !focusedRecovery) {
+if (native && !process.env.KULTURA_EXECUTABLE && !review && !focusedNotes && !focusedProgress && !focusedDiaryExport && !focusedCatalog && !focusedPrograms && !focusedRecovery) {
   await checkAppearance()
 }
 
@@ -88,7 +90,7 @@ async function withBrowser(test) {
     try {
       const page = await launch()
       await test({
-        origin: 'kultura://diary', page,
+        origin: 'kultura://diary', page, profile,
         startHistoryOn: (date) => {
           const db = new DatabaseSync(join(profile, 'diary.sqlite3'))
           try {
@@ -134,7 +136,7 @@ async function withBrowser(test) {
   })
 }
 
-await withBrowser(async ({ origin, setup, page: p, browser, restart, captureDownload, readClipboard, startHistoryOn }) => {
+await withBrowser(async ({ origin, setup, page: p, browser, restart, captureDownload, readClipboard, startHistoryOn, profile }) => {
   const errors = [], password = review ? 'kultura-review' : randomUUID(), username = 'browser-owner'
   const request = (path, data, page = p) => page.evaluate(async ({ path, data }) => {
     const response = await fetch(path, data === undefined ? undefined : {
@@ -148,7 +150,7 @@ await withBrowser(async ({ origin, setup, page: p, browser, restart, captureDown
     page.on('pageerror', (error) => errors.push(error.message))
     page.on('console', (message) => {
       const expectedPrivateDenial = /status of 403/.test(message.text()) &&
-        /\/api\/private-notes\/(?:save|unlock)$/.test(message.location().url)
+        /\/api\/(?:private-notes\/(?:save|unlock)|diary-export(?:\/verify)?)$/.test(message.location().url)
       if (message.type() === 'error' && !expectedPrivateDenial && !/net::ERR_FAILED|status of (?:401|409)/.test(message.text()))
         errors.push(message.text())
     })
@@ -240,6 +242,148 @@ await withBrowser(async ({ origin, setup, page: p, browser, restart, captureDown
       startHistoryOn(historical.toISOString().slice(0, 10))
       await p.reload()
       await link('Дневник').click()
+    }
+    if (focusedDiaryExport) {
+      const { body: state } = await request('/api/state')
+      const old = state.profile.diaryStartedOn, today = state.today
+      const push = state.days.find((day) => day.programId === 'ppl' && day.name === 'Push')
+      let revision = state.revision
+      const change = async (entry) => {
+        const result = await request('/api/changes', { revision, requestId: randomUUID(), change: entry })
+        expect(result.ok, JSON.stringify(result.body)).toBe(true)
+        revision = result.body.revision
+      }
+      const habit = randomUUID()
+      await change({ kind: 'period', entry: { id: randomUUID(), programId: 'ppl', start: old, end: null, days: '3', minutes: '60' }, edits: { [push.id]: 'Bench Press - 80 кг' } })
+      await change({ kind: 'workout', entry: { id: randomUUID(), date: old, dayId: push.id, rating: 4, note: 'Историческая тренировка' } })
+      await change({ kind: 'plan-approve', programId: 'ppl', edits: { [push.id]: 'Bench Press - 999 кг' } })
+      const transient = (await request('/api/state?from=' + old + '&to=' + today + '&program=ppl')).body.versions[0]
+      await change({ kind: 'plan-approve', programId: 'ppl', edits: { [push.id]: 'Bench Press - 90 кг' } })
+      await change({ kind: 'version-delete', programId: 'ppl', versionId: transient.id })
+      await change({ kind: 'measurement', entry: { id: randomUUID(), date: old, values: { weight: 82.5 }, note: 'Старый замер' } })
+      await change({ kind: 'record', entry: { id: randomUUID(), name: 'Barbell Bench Press', date: old, weight: 100, reps: 3 } })
+      await change({ kind: 'stage', close: false, entry: { id: randomUUID(), stage: 'gain', start: old, end: null, weight: 90, fat: null,
+        targetDate: today, weeklyRate: 0.2, kcal: 3000, protein: 180, fatGrams: 80, carbs: 390 } })
+      await change({ kind: 'nutrition-day', date: old, completed: true })
+      await change({ kind: 'habit', entry: { id: habit, name: 'Тестовый креатин', kind: 'supplement', archived: false, start: old, end: null, dose: 5, unit: 'g', autoMark: false } })
+      await change({ kind: 'recovery', entry: { date: today, sleep: 8, steps: 9500, note: 'Хороший сон', supplementMarks: [{ id: habit, taken: true, quantity: { dose: 5, unit: 'g' } }] } })
+      expect((await request('/api/private-notes/setup', { password: '4572' })).ok).toBe(true)
+      for (const [date, note] of [[old, 'Старая закрытая запись'], [today, 'Новая закрытая запись']])
+        expect((await request('/api/private-notes/save', { id: randomUUID(), date, note })).ok).toBe(true)
+      expect((await request('/api/private-notes/lock', {})).ok).toBe(true)
+      const earlyPhotoDate = new Date(Date.parse(old) - 86400000).toISOString().slice(0, 10)
+      for (const [library, dates] of [['bludo', [old, today, today]], ['progress-photos', [earlyPhotoDate, earlyPhotoDate, today]]]) {
+        for (const date of dates) {
+          const photoId = randomUUID(), photoDir = join(profile, library, 'Entries', photoId)
+          await mkdir(photoDir, { recursive: true })
+          await copyFile('public/icon-32.png', join(photoDir, 'photo.png'))
+          await writeFile(join(photoDir, 'metadata.json'), JSON.stringify({ id: photoId, date,
+            ...(library === 'bludo' ? { caption: 'Тестовая подпись блюда' } : {}),
+            addedAt: Date.now() / 1000 - 978307200, filename: 'photo.png' }))
+        }
+      }
+      await p.reload()
+      const trigger = button('Сводка')
+      await expect(trigger).toHaveCSS('cursor', 'default')
+      await trigger.click()
+      const dialog = p.getByRole('dialog', { name: 'Выгрузить всё' })
+      const secret = dialog.getByLabel(/^Пароль/)
+      await expect(secret).toBeVisible()
+      await expect(dialog.getByLabel(/Начало/)).toHaveCount(0)
+      await secret.fill('wrong')
+      await dialog.getByRole('button', { name: 'Открыть' }).click()
+      await expect(secret).toHaveAttribute('aria-invalid', 'true')
+      await p.waitForTimeout(1100)
+      await secret.fill('4572')
+      await dialog.getByRole('button', { name: 'Открыть' }).click()
+      await expect(dialog.getByLabel(/Начало/)).toHaveValue(earlyPhotoDate.split('-').reverse().join('.'))
+      const path = await captureDownload('Культура.md')
+      await dialog.getByRole('button', { name: 'Скачать .md' }).click()
+      await expect.poll(() => readFile(path, 'utf8').catch(() => '')).toContain('Новая закрытая запись')
+      const full = await readFile(path, 'utf8')
+      for (const part of ['Bench Press - 80 кг', 'Bench Press - 90 кг', 'Историческая тренировка', 'Старый замер', 'Barbell Bench Press', '3000', 'Дни с отметкой выполнения плана', 'Хороший сон', '9500', 'Тестовый креатин', 'Старая закрытая запись']) expect(full).toContain(part)
+      expect(full).not.toContain('Тестовая подпись блюда')
+      expect(full).toContain('## Блюдо\n\nСнимков за период: 3.')
+      expect(full).toContain('## Поза\n\nСнимков за период: 3.')
+      expect(full).toContain('| ' + earlyPhotoDate + ' | 2 |')
+      expect(full).toContain('| ' + today + ' | 2 |')
+      expect(full).not.toContain('4572')
+      for (const text of ['Bench Press - 999 кг', 'Upper / Lower', 'Порядок активации', '&amp;', 'bludo/Entries/']) expect(full).not.toContain(text)
+      expect(full.match(/Bench Press - 90 кг/g)).toHaveLength(1)
+      expect((await request('/api/private-notes')).body.entries).toBeNull()
+      await trigger.click()
+      await secret.fill('4572')
+      await dialog.getByRole('button', { name: 'Открыть' }).click()
+      await dialog.getByLabel(/Начало/).fill(today.split('-').reverse().join('.'))
+      const filteredPath = await captureDownload('Культура за период.md')
+      await dialog.getByRole('button', { name: 'Скачать .md' }).click()
+      await expect.poll(() => readFile(filteredPath, 'utf8').catch(() => '')).toContain('Новая закрытая запись')
+      const filtered = await readFile(filteredPath, 'utf8')
+      for (const part of ['Старая закрытая запись', 'Старый замер', 'Историческая тренировка']) expect(filtered).not.toContain(part)
+      expect(filtered).not.toContain('Bench Press - 80 кг')
+      expect(filtered).toContain('## Блюдо\n\nСнимков за период: 2.')
+      expect(filtered).toContain('## Поза\n\nСнимков за период: 1.')
+      expect(filtered).not.toContain('| ' + earlyPhotoDate + ' | 2 |')
+      expect(filtered).toContain('Bench Press - 90 кг')
+      expect((await request('/api/private-notes/unlock', { password: '4572' })).ok).toBe(true)
+      await trigger.click()
+      await expect(dialog.getByLabel(/Начало/)).toHaveValue(earlyPhotoDate.split('-').reverse().join('.'))
+      await expect(secret).toHaveCount(0)
+      const unlockedPath = await captureDownload('Культура без повторного пароля.md')
+      await dialog.getByRole('button', { name: 'Скачать .md' }).click()
+      await expect.poll(() => readFile(unlockedPath, 'utf8').catch(() => '')).toBe(full)
+      expect((await request('/api/private-notes')).body.entries).toHaveLength(2)
+      await trigger.click()
+      await expect(dialog.getByLabel(/Начало/)).toBeVisible()
+      expect((await request('/api/private-notes/lock', {})).ok).toBe(true)
+      await dialog.getByRole('button', { name: 'Скачать .md' }).click()
+      await expect(secret).toBeVisible()
+      expect(errors).toEqual([])
+      console.log('Проверена полная выгрузка с закрытыми и открытыми записями, повторная блокировка и выбор периода.')
+      return
+    }
+    if (focusedProgress) {
+      const { body: state } = await request('/api/state')
+      const old = state.profile.diaryStartedOn
+      let revision = state.revision
+      for (const [date, values] of [[old, { weight: 83.5 }], [old, { chest: 101.5, biceps: 36, forearm: 29, waist: 80, hips: 95, thigh: 58 }], [state.today, { chest: 103 }]]) {
+        const result = await request('/api/changes', { revision, requestId: randomUUID(),
+          change: { kind: 'measurement', entry: { id: randomUUID(), date, values, note: '' } } })
+        expect(result.ok).toBe(true)
+        revision = result.body.revision
+      }
+      await p.goto(origin + '/progress?metric=chest&from=' + state.today + '&to=' + state.today)
+      await expect(p.locator('.progress-rows li')).toHaveCount(1)
+      const exportButton = button('Выгрузить прогресс')
+      await expect(exportButton).toBeEnabled()
+      expect((await exportButton.boundingBox()).x).toBeGreaterThan((await heading('Прогресс').boundingBox()).x)
+      const path = await captureDownload('Прогресс.md')
+      await exportButton.click()
+      const exportDialog = p.getByRole('dialog', { name: 'Выгрузить прогресс' })
+      const download = exportDialog.getByRole('button', { name: 'Скачать .md' })
+      const display = (day) => day.split('-').reverse().join('.')
+      await expect(exportDialog.getByLabel(/Начало/)).toHaveValue(display(old))
+      await expect(exportDialog.getByLabel(/Конец/)).toHaveValue(display(state.today))
+      await download.click()
+      const metric = (name, unit, entries) => `## ${name}\n\n| Дата | Значение, ${unit} |\n| --- | --- |\n${entries.map(([date, value]) => `| ${date} | ${value} |`).join('\n')}`
+      const expected = ['# Прогресс', `Период: ${old} — ${state.today}. Фактические замеры.`,
+        metric('Масса', 'кг', [[old, '83,5'], [state.today, '85']]),
+        metric('Грудь', 'см', [[old, '101,5'], [state.today, '103']]),
+        ...[['Бицепс', 36], ['Предплечье', 29], ['Талия', 80], ['Ягодицы', 95], ['Бедро', 58]].map(([name, value]) => metric(name, 'см', [[old, value]]))
+      ].join('\n\n') + '\n'
+      await expect.poll(() => readFile(path, 'utf8').catch(() => '')).toBe(expected)
+      await expect(exportDialog).toHaveCount(0)
+      await exportButton.click()
+      await exportDialog.getByLabel(/Начало/).fill(display(state.today))
+      const filteredPath = await captureDownload('Прогресс за период.md')
+      await download.click()
+      const filtered = ['# Прогресс', `Период: ${state.today} — ${state.today}. Фактические замеры.`,
+        metric('Масса', 'кг', [[state.today, '85']]), metric('Грудь', 'см', [[state.today, '103']])].join('\n\n') + '\n'
+      await expect.poll(() => readFile(filteredPath, 'utf8').catch(() => '')).toBe(filtered)
+      await expect(p.locator('.progress-rows li')).toHaveCount(1)
+      expect(errors).toEqual([])
+      console.log('Проверена выгрузка всех показателей за весь и выбранный периоды при активном фильтре.')
+      return
     }
     if (focusedCatalog) {
       const { body: { today, profile } } = await request('/api/state')
@@ -523,11 +667,15 @@ await withBrowser(async ({ origin, setup, page: p, browser, restart, captureDown
       await expect(exportDialog.getByLabel(/Начало/)).toHaveValue(display(exportState.profile.diaryStartedOn))
       await expect(exportDialog.getByLabel(/Конец/)).toHaveValue(display(exportState.today))
       await exportDialog.getByLabel(/Начало/).fill('23.11.2026')
-      const dates = await privateNotes.locator('time').allTextContents()
-      const markdown = (notes) => ['# Записи', ...notes.toReversed().map(([date, note]) =>
-        `## ${dates.find((label) => label.startsWith(new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium' }).format(new Date(date + 'T12:00:00'))))}\n\n${note}`)].join('\n\n') + '\n'
+      const { body: { entries: storedNotes } } = await request('/api/private-notes')
+      const markdown = (notes, from, to) => ['# Записи', `Период: ${from} — ${to}. Часовой пояс: ${exportState.profile.zone}.`,
+        ...notes.map(([date, note]) => {
+          const createdAt = storedNotes.find((entry) => entry.date === date).createdAt
+          const time = new Intl.DateTimeFormat('ru-RU', { timeZone: exportState.profile.zone, hour: '2-digit', minute: '2-digit' }).format(new Date(createdAt))
+          return `## ${date} · ${time}\n\n\`\`\`text\n${note}\n\`\`\``
+        })].join('\n\n') + '\n'
       await download.click()
-      await expect.poll(() => readFile(path, 'utf8').catch(() => '')).toBe(markdown(entries))
+      await expect.poll(() => readFile(path, 'utf8').catch(() => '')).toBe(markdown(entries, '2026-11-23', exportState.today))
       await exportButton.click()
       await exportDialog.getByLabel(/Начало/).fill('27/11/26')
       await exportDialog.getByLabel(/Конец/).fill('26/11/26')
@@ -541,7 +689,7 @@ await withBrowser(async ({ origin, setup, page: p, browser, restart, captureDown
       await exportDialog.getByLabel(/Конец/).fill('02/12/26')
       const filteredPath = await captureDownload('Записи за период.md')
       await download.click()
-      await expect.poll(() => readFile(filteredPath, 'utf8').catch(() => '')).toBe(markdown(entries.slice(1, 3)))
+      await expect.poll(() => readFile(filteredPath, 'utf8').catch(() => '')).toBe(markdown(entries.slice(1, 3), '2026-11-27', '2026-12-02'))
       await privateNotes.getByRole('button', { name: 'Закрыть', exact: true }).click()
       await expect(exportButton).toHaveCount(0)
       expect(errors).toEqual([])
@@ -796,7 +944,7 @@ await withBrowser(async ({ origin, setup, page: p, browser, restart, captureDown
       requestId: randomUUID(),
       revision: legacy.revision,
       change: { kind: 'program-save', id: 'full-body', name: 'Full Body',
-        days: legacy.days.filter((day) => day.programId === 'full-body').map(({ id, name }) => ({ id, name })) },
+        days: ['A', 'B', 'C'].map(letter => ({ id: 'full-' + letter.toLowerCase(), name: 'Full Body ' + letter })) },
     })).ok).toBe(true)
     await p.reload()
     await link('Full Body').click()

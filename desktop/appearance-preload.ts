@@ -1,5 +1,6 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { appearanceChannels, type AppearanceBridge, type AppearanceState } from '../shared/appearance.js'
+import { bludoDropChannel, type BludoBridge } from '../shared/bludo.js'
 
 const bridge: AppearanceBridge = {
   snapshot: () => ipcRenderer.sendSync(appearanceChannels.snapshot),
@@ -13,3 +14,7 @@ const bridge: AppearanceBridge = {
 }
 
 contextBridge.exposeInMainWorld('kulturaAppearance', bridge)
+const bludo: BludoBridge = {
+  drop: (...files) => ipcRenderer.invoke(bludoDropChannel, files.map(file => webUtils.getPathForFile(file)).filter(Boolean)),
+}
+contextBridge.exposeInMainWorld('kulturaBludo', bludo)

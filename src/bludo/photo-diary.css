@@ -1,0 +1,217 @@
+main.photo-diary-main {
+  width: 100%;
+  max-width: none;
+  padding: 0;
+}
+
+.photo-diary-gallery {
+  container-type: size;
+  overflow: clip;
+}
+
+.photo-diary-feed {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-content: flex-start;
+  row-gap: 16px;
+  padding-bottom: 24px;
+  overflow-x: hidden;
+}
+
+.photo-diary-header-row {
+  flex: 0 0 100%;
+}
+
+.photo-diary-slot {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: start;
+  width: 30%;
+  padding: 52px min(1.45cqw, 2.5cqh) 0;
+}
+
+@container (aspect-ratio < 4/3) {
+  .photo-diary-slot { width: 45%; }
+}
+
+@container (aspect-ratio < 4/5) {
+  .photo-diary-slot { width: 86%; }
+}
+
+.photo-diary-single .photo-diary-slot {
+  width: 100%;
+  padding-inline: 25px;
+  padding-bottom: 82px;
+}
+
+.photo-diary-photo {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  display: block;
+  border: 0;
+  border-radius: var(--bludo-radius);
+  padding: 0;
+  background: var(--bludo-surface);
+  cursor: pointer;
+}
+
+.photo-diary-slot::before {
+  content: '';
+  display: none;
+  position: absolute;
+  top: 9px;
+  width: 200vw;
+  height: 3px;
+  background: linear-gradient(var(--bludo-edge), var(--bludo-muted), var(--bludo-edge));
+  box-shadow: 0 2px 3px rgb(0 0 0 / 18%);
+  pointer-events: none;
+}
+
+.photo-diary-slot:nth-child(3n + 2)::before { display: block; }
+
+@container (aspect-ratio < 4/3) {
+  .photo-diary-slot:nth-child(n)::before { display: none; }
+  .photo-diary-slot:nth-child(2n + 2)::before { display: block; }
+}
+
+@container (aspect-ratio < 4/5) {
+  .photo-diary-slot:nth-child(n)::before { display: block; }
+}
+
+.photo-diary-single .photo-diary-slot:nth-child(n)::before { display: block; }
+
+.photo-diary-single .photo-diary-slot:last-child { padding-bottom: 0; }
+
+.photo-diary-single .photo-diary-photo {
+  max-width: 900px;
+  max-height: max(160px, calc(100cqh - 230px));
+}
+
+.photo-diary-single .photo-diary-header-row + .photo-diary-slot {
+  padding-top: 44px;
+  padding-bottom: 0;
+  min-height: calc(100cqh - 100px);
+}
+
+.photo-diary-single .photo-diary-header-row + .photo-diary-slot::before {
+  top: 1px;
+}
+
+.photo-diary-single .photo-diary-header-row + .photo-diary-slot .photo-diary-photo {
+  height: max(210px, calc(100cqh - 226px));
+  max-height: none;
+}
+
+
+.photo-diary-photo::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--bludo-edge);
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.photo-diary-photo::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -48px;
+  translate: -50% 0;
+  width: 34px;
+  height: 68px;
+  background: url('./clip.webp') center / contain no-repeat;
+  filter: drop-shadow(1px 2px 1px rgb(0 0 0 / 30%));
+  pointer-events: none;
+}
+
+.photo-diary-single .photo-diary-photo::after {
+  left: 0;
+  translate: none;
+  width: 100%;
+  background-image: url('./clip.webp'), url('./clip.webp');
+  background-size: 34px 68px;
+  background-position: 18% center, 82% center;
+}
+
+.photo-diary-photo img {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+  border-radius: inherit;
+}
+
+.photo-diary-single .photo-diary-photo img { object-fit: fill; }
+
+.photo-diary-photo[data-print='loading'] :is(img, time) { visibility: hidden; }
+@media (prefers-reduced-motion: no-preference) {
+  .photo-diary-photo[data-print='ready'] :is(img, time) {
+    animation: photo-appear 120ms ease-out;
+  }
+  @keyframes photo-appear {
+    from { opacity: 0; }
+  }
+}
+
+.photo-diary-photo[data-print='failed'] img { visibility: hidden; }
+.photo-diary-photo > span { position: absolute; inset: 45% 0 auto; color: var(--bludo-ink); }
+
+.photo-diary-photo time {
+  position: absolute;
+  right: 4%;
+  bottom: 3.4%;
+  color: #fff;
+  font: 600 18px/1 "Golos Text Variable", sans-serif;
+  white-space: nowrap;
+  text-shadow: 0 1px 3px #000, 0 0 5px #000;
+  pointer-events: none;
+}
+
+.photo-diary-gallery:has(.bludo-dialog[data-presentation='trash']) .bludo-header-actions .bludo-primary:disabled {
+  opacity: 1;
+}
+
+.photo-diary-notice {
+  position: absolute;
+  z-index: 4;
+  bottom: 15px;
+  left: 25px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 50px);
+  max-height: 30%;
+  overflow: auto;
+  padding: 8px 12px;
+  border: 1px solid var(--bludo-edge);
+  border-radius: 10px;
+  background: var(--bludo-surface);
+}
+
+.photo-diary-dialog[data-presentation='dates'] { --bludo-dialog-width: 448px; }
+.photo-diary-dates { display: grid; gap: 16px; }
+.photo-diary-dates h2 { text-align: center; }
+.photo-diary-date-fields { display: grid; gap: 12px; max-height: 45vh; overflow: auto; }
+.photo-diary-date-field { display: flex; justify-content: center; align-items: center; gap: 12px; }
+.photo-diary-date-field .mantine-TextInput-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.photo-diary-date-field img { width: 54px; height: 62px; object-fit: contain; }
+.photo-diary-date-field .day-field { width: min(224px, 100%); }
+.photo-diary-date-field .mantine-TextInput-input {
+  height: 44px;
+  font: 500 18px/1.2 "Golos Text Variable", sans-serif;
+  background: var(--field-bg);
+  color: var(--ink);
+  border: 1px solid var(--field-line);
+  border-radius: 0.45rem;
+  text-align: center;
+}
+.photo-diary-date-field .mantine-TextInput-input:focus-visible { outline: none; border-color: var(--bludo-accent); }
+.photo-diary-date-field .mantine-TextInput-input[aria-invalid='true'] { border-color: var(--bludo-accent); }
+.photo-diary-date-actions .bludo-button:only-child { grid-column: 1 / -1; justify-self: center; width: 50%; }

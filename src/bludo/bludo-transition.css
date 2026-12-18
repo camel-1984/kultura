@@ -1,0 +1,25 @@
+.bludo-transition {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--paper);
+}
+
+.bludo-transition[hidden] { display: none; }
+.bludo-transition[data-phase='reveal'] { pointer-events: none; }
+
+.bludo-transition-emblem {
+  display: grid;
+  place-items: center;
+  width: 100px;
+  height: 100px;
+}
+
+.bludo-transition-emblem .photo-diary-mark {
+  font-size: 82px;
+  line-height: 1;
+}

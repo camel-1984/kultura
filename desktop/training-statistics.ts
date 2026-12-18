@@ -6,8 +6,8 @@ type Day = Omit<TrainingStatisticsGroup, 'entries'>
 
 const trainingDay = sql`
   FROM workouts w
-  JOIN program_templates p ON p.id = w."programId"
-  JOIN program_template_days d ON d."programId" = w."programId" AND d.id = w."dayId"`
+  JOIN programs p ON p.owner = w.owner AND p.id = w."programId"
+  JOIN program_days d ON d.owner = w.owner AND d."programId" = w."programId" AND d.id = w."dayId"`
 
 export async function readTrainingStatistics(cx: Connection, owner: string): Promise<TrainingStatisticsGroup[]> {
   const workouts = await rows<TrainingStatisticsEntry & Day>(cx, sql`

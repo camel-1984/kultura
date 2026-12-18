@@ -130,7 +130,7 @@ await withStack(async ({ origin, setup, compose, env, project }) => {
   assert.deepEqual((await state()).versions.map(({ id, number }) => [id, number]), [[editedVersion.id, 2]])
   await save({ kind: 'delete', table: 'periods', id: programPeriodId })
   await save({ kind: 'workout', entry: { ...workout, note: 'Старую запись можно уточнить' } })
-  assert.equal((await state()).workouts[0].versionId, version.id)
+  assert.equal((await state()).workouts[0].versionId, null)
   const habit = { id: id(), kind: 'supplement', name: 'Добавка', archived: false, start: '2020-01-01', end: null }
   await save({ kind: 'habit', entry: { ...habit, start: undefined } }, 400)
   await save({ kind: 'habit', entry: { ...habit, end: '2019-12-31' } }, 400)

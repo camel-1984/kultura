@@ -1,7 +1,7 @@
-import { useState, type PointerEvent } from 'react'
+import { useMemo, useState, type PointerEvent } from 'react'
 import { useElementSize } from '@mantine/hooks'
 import { formatNumber } from '../dates'
-import { chartFrame, smoothLine, valueScale } from './chartGeometry'
+import { ChartGrid, chartFrame, smoothLine, valueScale } from './chartGeometry'
 
 export type RecoveryPoint = { key: string; label: string; description: string; value: number | null }
 
@@ -13,27 +13,32 @@ export function RecoveryGraph({ label, points, unit, daily }: {
 }) {
   const { ref, width } = useElementSize()
   const [chosen, setChosen] = useState<string>()
-  const recorded = points.flatMap((point, index) => point.value === null ? [] : [{ ...point, index, value: point.value }])
+  const plot = useMemo(() => {
+    const recorded = points.flatMap((point, index) => point.value === null ? [] : [{ ...point, index, value: point.value }])
+    if (!recorded.length) return null
+    const left = unit === 'шт.' ? 62 : 39
+    const right = Math.max(left + 1, width - 16)
+    const { top, bottom, height } = chartFrame
+    const column = (right - left) / (daily ? Math.max(1, points.length - 1) : points.length)
+    const x = (index: number) => left + column * (index + (daily ? 0 : 0.5))
+    const { y, ticks } = valueScale(recorded.map((p) => p.value), unit === 'ч.' ? 0.5 : 500, !daily)
+    const dateLabels = points.flatMap((p, index) => {
+      const last = points.length - 1
+      const interval = width < 440 ? 7 : width < 820 ? 5 : 3
+      const visible = daily
+        ? index === 0 || index === last || (index % interval === 0 && last - index >= 2)
+        : width >= 460 || index === last || (index < last - 1 && index % 2 === 0)
+      return visible ? [{ ...p, index }] : []
+    })
+    const path = daily ? smoothLine(recorded.map((p) => ({ x: x(p.index), y: y(p.value) }))) : ''
+    return { recorded, left, right, top, bottom, height, column, x, y, ticks, dateLabels, path }
+  }, [points, unit, daily, width])
+  if (!plot) return <div className="panel recovery-graph"><h3>{label}</h3><p className="empty">Нет записей</p></div>
+
+  const { recorded, left, right, top, bottom, height, column, x, y, ticks, dateLabels, path } = plot
   const selectedIndex = recorded.findIndex((p) => p.key === chosen)
   const activeIndex = selectedIndex < 0 ? recorded.length - 1 : selectedIndex
   const active = recorded[activeIndex]
-  if (!active) return <div className="panel recovery-graph"><h3>{label}</h3><p className="empty">Нет записей</p></div>
-
-  const left = unit === 'шт.' ? 62 : 39
-  const right = Math.max(left + 1, width - 16)
-  const { top, bottom, height } = chartFrame
-  const column = (right - left) / (daily ? Math.max(1, points.length - 1) : points.length)
-  const x = (index: number) => left + column * (index + (daily ? 0 : 0.5))
-  const { y, ticks } = valueScale(recorded.map((p) => p.value), unit === 'ч.' ? 0.5 : 500, !daily)
-  const dateLabels = points.flatMap((p, index) => {
-    const last = points.length - 1
-    const interval = width < 440 ? 7 : width < 820 ? 5 : 3
-    const visible = daily
-      ? index === 0 || index === last || (index % interval === 0 && last - index >= 2)
-      : width >= 460 || index === last || (index < last - 1 && index % 2 === 0)
-    return visible ? [{ ...p, index }] : []
-  })
-  const path = daily ? smoothLine(recorded.map((p) => ({ x: x(p.index), y: y(p.value) }))) : ''
   const describe = (point: typeof active) => point.description + ' · ' + formatNumber(point.value) + ' ' + unit
   function pick(event: PointerEvent<SVGSVGElement>) {
     if (event.type === 'pointermove' && event.pointerType !== 'mouse' && !event.buttons) return
@@ -55,13 +60,7 @@ export function RecoveryGraph({ label, points, unit, daily }: {
             aria-valuenow={daily ? activeIndex + 1 : undefined} aria-valuetext={daily ? describe(active) : undefined}
             onPointerDown={daily ? pick : undefined} onPointerMove={daily ? pick : undefined}>
             <g aria-hidden="true">
-              {ticks.map((value) => (
-                <g key={value}>
-                  <line className="chart-grid" x1={left} x2={right} y1={y(value)} y2={y(value)} />
-                  <text x={left - 8} y={y(value) + 4} textAnchor="end">{formatNumber(value)}</text>
-                </g>
-              ))}
-              <line className="chart-axis" x1={left} x2={left} y1={top} y2={bottom} />
+              <ChartGrid left={left} right={right} ticks={ticks} y={y} />
               {dateLabels.map((p) => (
                 <g key={p.key}>
                   {daily && <line className="chart-date-grid" x1={x(p.index)} x2={x(p.index)} y1={top} y2={bottom} />}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { observeSize } from '../observeSize'
 import { isDesktop } from '../store'
 import { scaleIndex, scaleStart, type ChronologyScale } from './chronologyData'
 
@@ -116,10 +117,7 @@ export function useChronologyMotion(scale: ChronologyScale, start: number, end: 
   useLayoutEffect(() => {
     const element = rail.current!
     const measure = () => setWidth(element.clientWidth)
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(element)
-    return () => observer.disconnect()
+    return observeSize(measure, element)
   }, [])
 
   useLayoutEffect(() => {

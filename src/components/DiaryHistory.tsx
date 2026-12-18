@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useState, type PointerEvent } from 'react'
 import { useElementSize } from '@mantine/hooks'
-import { api, shiftDate, useDiary } from '../store'
+import { shiftDate, useDiary, useStore } from '../store'
 import { formatDate, formatNumber } from '../dates'
-import type { RatingPoint, WeightPoint } from '../domain'
-import { chartFrame, smoothLine, valueScale } from './chartGeometry'
+import { ChartGrid, chartFrame, smoothLine, valueScale } from './chartGeometry'
 import { LoadingRegion, SkeletonBlock } from './Skeleton'
-import { historyPeriods } from './historyPeriods'
+import { HistoryPeriods } from './HistoryPeriods'
 import { dayNumber, dayString } from '../../shared/calendar'
 
 type HistoryKind = 'weight' | 'rating'
@@ -18,8 +17,6 @@ const history = {
     loading: 'Загрузка замеров',
     empty: 'Нет замеров',
     value: (value: number) => formatNumber(value) + ' кг',
-    load: async (to: string) => (await api<WeightPoint[]>('weight-history?to=' + to))
-      .map(({ date, weight }) => ({ id: date, date, value: weight })),
   },
   rating: {
     title: 'Динамика оценок тренировок',
@@ -27,8 +24,6 @@ const history = {
     loading: 'Загрузка оценок',
     empty: 'Нет оценок',
     value: (value: number) => value + '/4',
-    load: async (to: string) => (await api<RatingPoint[]>('rating-history?to=' + to))
-      .map(({ id, date, rating }) => ({ id, date, value: rating })),
   },
 }
 
@@ -36,17 +31,18 @@ export function DiaryHistory({ kind, to, through, revision }: {
   kind: HistoryKind; to: string; through: string; revision: number
 }) {
   const config = history[kind]
+  const chart = useStore().charts[kind]
   const registered = useDiary().profile?.diaryStartedOn ?? to
   const titleId = kind + '-title'
   const [period, setPeriod] = useState<number>(7)
-  const [points, setPoints] = useState<HistoryPoint[]>()
+  const [points, setPoints] = useState(() => chart.get(through))
   const [chosen, setChosen] = useState<string>()
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
   useEffect(() => {
     let active = true
     setError('')
-    config.load(through)
+    chart.load(through)
       .then((points) => {
         if (active) setPoints(points)
       })
@@ -56,7 +52,7 @@ export function DiaryHistory({ kind, to, through, revision }: {
     return () => {
       active = false
     }
-  }, [config, through, revision, retry])
+  }, [chart, through, revision, retry])
   const from = period ? [registered, shiftDate(to, 1 - period)].sort().at(-1)! : registered
   const series = useMemo(() => points?.filter((point) => point.date >= from && point.date <= to), [points, from, to])
   const indexes = useMemo(() => new Map(series?.map((point, index) => [point.id, index])), [series])
@@ -73,22 +69,10 @@ export function DiaryHistory({ kind, to, through, revision }: {
             </span>}
           </span>
         </div>
-        <div className="history-periods" role="group" aria-label="Период графика">
-          {historyPeriods.map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              data-label={label}
-              aria-pressed={value === period}
-              onClick={() => {
-                setChosen(undefined)
-                setPeriod(value)
-              }}
-            >
-              <span>{label}</span>
-            </button>
-          ))}
-        </div>
+        <HistoryPeriods label="Период графика" period={period} onChange={(days) => {
+          setChosen(undefined)
+          setPeriod(days)
+        }} />
       </div>
       <div className="weight-frame">
         {error ? (
@@ -168,13 +152,7 @@ function Plot({ kind, points, from, to, index, onSelect }: {
       dayString(start + Math.round(days * i / intervals))) : [to]
     const background = (
       <g aria-hidden="true">
-        {ticks.map((value) => (
-          <g key={value}>
-            <line className="chart-grid" x1={left} x2={right} y1={y(value)} y2={y(value)} />
-            <text x={left - 8} y={y(value) + 4} textAnchor="end">{formatNumber(value)}</text>
-          </g>
-        ))}
-        <line className="chart-axis" x1={left} x2={left} y1={top} y2={bottom} />
+        <ChartGrid left={left} right={right} ticks={ticks} y={y} />
         {labels.map((date, i) => (
           <g key={date}>
             <line className="chart-date-grid" x1={x(date)} x2={x(date)} y1={top} y2={bottom} />
@@ -239,7 +217,7 @@ function Plot({ kind, points, from, to, index, onSelect }: {
         {background}
         <g aria-hidden="true">
           <line className="chart-selection" x1={marker.x} x2={marker.x} y1={top} y2={bottom} />
-          <circle className="chart-point weight-active-dot" data-active="true" cx={marker.x} cy={marker.y} r={6} />
+          <circle className="chart-point" data-active="true" cx={marker.x} cy={marker.y} r={6} />
         </g>
       </svg>
     </div>

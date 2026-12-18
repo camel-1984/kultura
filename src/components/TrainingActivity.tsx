@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { dayNumber } from '../../shared/calendar'
 import { formatDate, formatNumber, parseDate } from '../dates'
 import { isDesktop, shiftDate, useDiary, useStore } from '../store'
-import { historyPeriods } from './historyPeriods'
+import { HistoryPeriods } from './HistoryPeriods'
 import { useTrainingColor } from '../trainingColors'
 
 const monthLabel = new Intl.DateTimeFormat('ru-RU', { month: 'long', year: 'numeric' })
@@ -32,12 +32,7 @@ export function TrainingActivity() {
           <h2 id="training-activity-title">Активность</h2>
           {ready && <span className="training-count" aria-live="polite">{formatNumber(dates.length)} из {formatNumber(total)}</span>}
         </div>
-        <div className="history-periods" role="group" aria-label="Период активности">
-          {historyPeriods.map(([days, label]) => (
-            <button type="button" key={days} data-label={label} aria-pressed={days === period}
-              disabled={!ready} onClick={() => setPeriod(days)}><span>{label}</span></button>
-          ))}
-        </div>
+        <HistoryPeriods label="Период активности" period={period} disabled={!ready} onChange={setPeriod} />
       </div>
       <div className="training-months">
         {ready && months.size === 0 && <p className="empty">За этот период тренировок нет.</p>}

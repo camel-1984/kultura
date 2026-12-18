@@ -27,7 +27,6 @@ export function Form({
   accentRemove = false,
   secondary,
   saveDisabled = false,
-  actionsDisabled = false,
   reserveRemove = false,
 }: {
   children: ReactNode
@@ -37,7 +36,6 @@ export function Form({
   accentRemove?: boolean
   secondary?: { label: string; run: () => Promise<void> }
   saveDisabled?: boolean
-  actionsDisabled?: boolean
   reserveRemove?: boolean
 }) {
   const [error, setError] = useState('')
@@ -45,7 +43,7 @@ export function Form({
   const lock = useRef(false)
   const form = useRef<HTMLFormElement>(null)
   async function run(perform: () => Promise<void>) {
-    if (lock.current || actionsDisabled) return
+    if (lock.current) return
     lock.current = true
     setBusy(true)
     setError('')
@@ -93,12 +91,12 @@ export function Form({
         {children}
       </fieldset>
       <div className="actions form-actions">
-        <Button type="submit" aria-disabled={busy || undefined} disabled={actionsDisabled || saveDisabled}>
+        <Button type="submit" aria-disabled={busy || undefined} disabled={saveDisabled}>
           {label}
         </Button>
         {secondary && (
           <Button type="button" variant="default" aria-disabled={busy || undefined}
-            disabled={actionsDisabled} onClick={() => void run(secondary.run)}>
+            onClick={() => void run(secondary.run)}>
             {secondary.label}
           </Button>
         )}
@@ -109,7 +107,7 @@ export function Form({
             data-accent={accentRemove || undefined}
             data-reserved={!remove || undefined}
             aria-disabled={busy || undefined}
-            disabled={!remove || actionsDisabled}
+            disabled={!remove}
             onClick={remove ? () => void run(remove) : undefined}
           >
             Удалить
