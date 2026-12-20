@@ -1,5 +1,8 @@
 import { sql, type SQL } from 'drizzle-orm'
 
+export const programContinuesOn = (date: string) =>
+  sql`("end" IS NULL OR "end">${date} OR ("end"=${date} AND NOT "endExclusive"))`
+
 export type Connection = {
   execute(query: SQL): Promise<{ rows: Record<string, unknown>[] }>
 }

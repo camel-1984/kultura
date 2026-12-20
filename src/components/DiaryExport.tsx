@@ -1,17 +1,22 @@
 import { useEffect, useState } from 'react'
-import { TextInput } from '@mantine/core'
+import { NotePasswordFields, type NoteAccess } from './NotePasswordFields'
 import { DateRangeExport } from './DateRangeExport'
-import { Dialog, Form } from './Forms'
+import { Dialog, Form, InvalidFields } from './Forms'
 import { api } from '../store'
 import { downloadMarkdown } from '../download'
 
 export function DiaryExport({ anchor, close }: { anchor: HTMLElement; close: () => void }) {
   const [access, setAccess] = useState<{ password?: string; from: string; to: string } | null>()
+  const [credentials, setCredentials] = useState({ configured: true, hasLegacy: false })
   const [error, setError] = useState('')
   useEffect(() => {
     let active = true
-    void api<{ requiresPassword: true } | { from: string; to: string }>('diary-export/verify', {}).then((result) => {
-      if (active) setAccess('requiresPassword' in result ? null : result)
+    void api<(NoteAccess & { requiresPassword: true }) | { from: string; to: string }>('diary-export/verify', {}).then((result) => {
+      if (!active) return
+      if ('requiresPassword' in result) {
+        setCredentials(result)
+        setAccess(null)
+      } else setAccess(result)
     }, (error: Error) => {
       if (active) setError(error.message)
     })
@@ -33,12 +38,18 @@ export function DiaryExport({ anchor, close }: { anchor: HTMLElement; close: () 
   return (
     <Dialog title="Выгрузить всё" anchor={anchor} close={close}>
       {error && <p className="error-line" role="alert">{error}</p>}
-      {access === null && <Form label="Открыть" submit={async (fields) => {
+      {access === null && <Form label={credentials.configured ? 'Открыть' : 'Задать пароль'} submit={async (fields) => {
         const password = String(fields.get('password') ?? '')
+        if (!credentials.configured) {
+          if (password !== fields.get('confirmation')) throw new InvalidFields(['confirmation'])
+          await api('private-notes/setup', { password, previousPassword: fields.get('previousPassword') ?? undefined, exportOnly: true })
+          setCredentials({ configured: true, hasLegacy: false })
+        }
         const bounds = await api<{ from: string; to: string }>('diary-export/verify', { password })
         setAccess({ password, ...bounds })
       }}>
-        <TextInput name="password" type="password" label="Пароль" autoFocus autoComplete="current-password" maxLength={256} required />
+        {!credentials.configured && <p>Для выгрузки задайте пароль раздела «Записи».</p>}
+        <NotePasswordFields {...credentials} />
       </Form>}
     </Dialog>
   )

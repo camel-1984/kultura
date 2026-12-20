@@ -1,5 +1,5 @@
 import { EditButton } from '../components/EditButton'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { progressScreen } from '../trainingScreens'
 import { Button } from '@mantine/core'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -53,39 +53,44 @@ export function JournalPage() {
   const [params, setParams] = useSearchParams()
   const requested = params.get('date') ?? ''
   const registered = data.profile?.diaryStartedOn ?? data.today
-  const hasDate = isDate(requested) && requested >= registered
+  const hasDate = isDate(requested) && requested >= registered && requested <= data.today
   const selectedDate = hasDate ? requested : data.today
-  const { ready } = useStore()
+  const { ready, preparePage } = useStore()
   const [loadedDate, setLoadedDate] = useState(selectedDate)
   if (ready && loadedDate !== selectedDate) setLoadedDate(selectedDate)
   const date = ready ? selectedDate : loadedDate
+  const recoverySearch = isDesktop && !hasDate ? '' : '?date=' + date
+  const prepareRecovery = () => preparePage('/recovery', recoverySearch)
   const [editor, setEditor] = useState<Editor>()
-  const workouts = data.workouts.filter(({ date }) => date >= registered).reverse(),
-    measures = data.measurements.filter(({ date }) => date >= registered).reverse()
-  const dayName = (e: Workout) => data.days.find((d) => d.id === e.dayId)?.name ?? ''
+  const workouts = useMemo(() => data.workouts.filter(w => w.date >= registered).reverse(), [data.workouts, registered])
+  const measures = useMemo(() => data.measurements.filter(m => m.date >= registered).reverse(), [data.measurements, registered])
+  const names = useMemo(() => new Map(data.days.map(day => [day.id, day.name])), [data.days])
   const currentWorkout = workouts.find((w) => w.date <= date && w.dayId !== ACCESSORY_ROUTINE_ID)
   const currentWeight = measures.find((m) => m.date <= date && m.values.weight !== undefined)
   const dayWorkouts = workouts.filter((w) => w.date === date),
     dayMeasures = measures.filter((m) => m.date === date)
-  const hasAccessoryOption = data.days.some((day) => day.id === ACCESSORY_ROUTINE_ID)
+  const hasAccessoryOption = names.has(ACCESSORY_ROUTINE_ID)
   const workoutSlotsFilled = dayWorkouts.some((w) => w.dayId !== ACCESSORY_ROUTINE_ID) &&
     (!hasAccessoryOption || dayWorkouts.some((w) => w.dayId === ACCESSORY_ROUTINE_ID))
   const month = date.slice(0, 7)
-  const byDate = new Map<string, { label: string; short: string }[]>()
-  function add(date: string, label: string, short = label) {
-    const entries = byDate.get(date)
-    if (entries) entries.push({ label, short })
-    else byDate.set(date, [{ label, short }])
-  }
-  for (const workout of workouts) {
-    if (!workout.date.startsWith(month)) continue
-    const label = dayName(workout)
-    add(workout.date, label, label.length > 14 ? workoutInitials(label) || label : label)
-  }
-  for (const { date, values } of measures) {
-    if (date.startsWith(month)) add(date, values.weight === undefined ? 'Обхваты' : formatNumber(values.weight) + '\u00a0кг')
-  }
-  const dates = [...byDate.keys()].sort().reverse()
+  const { byDate, dates, marked } = useMemo(() => {
+    const byDate = new Map<string, { label: string; short: string }[]>()
+    function add(date: string, label: string, short = label) {
+      const entries = byDate.get(date)
+      if (entries) entries.push({ label, short })
+      else byDate.set(date, [{ label, short }])
+    }
+    for (const workout of workouts) {
+      if (!workout.date.startsWith(month)) continue
+      const label = names.get(workout.dayId) ?? ''
+      add(workout.date, label, label.length > 14 ? workoutInitials(label) || label : label)
+    }
+    for (const { date, values } of measures) {
+      if (date.startsWith(month)) add(date, values.weight === undefined ? 'Обхваты' : formatNumber(values.weight) + '\u00a0кг')
+    }
+    const dates = [...byDate.keys()].sort().reverse()
+    return { byDate, dates, marked: new Set(dates) }
+  }, [month, workouts, measures, names])
   return (
     <>
       <div className="page-top">
@@ -96,7 +101,8 @@ export function JournalPage() {
             onFocus={isDesktop ? progressScreen.preload : undefined}>
             Прогресс
           </Button>
-          <Button component={Link} variant="default" to={isDesktop && !hasDate ? '/recovery' : '/recovery?date=' + date}>
+          <Button component={Link} variant="default" to={'/recovery' + recoverySearch}
+            onPointerEnter={prepareRecovery} onFocus={prepareRecovery}>
             Восстановление
           </Button>
         </div>
@@ -107,7 +113,7 @@ export function JournalPage() {
           today={data.today}
           min={registered}
           date={selectedDate}
-          marked={new Set(dates)}
+          marked={marked}
           onSelect={(date) => setParams(isDesktop && date === data.today ? {} : { date })}
         />
         <section className="panel" inert={!ready} aria-busy={!ready}>
@@ -131,8 +137,8 @@ export function JournalPage() {
                 <li className="entry-row" key={w.id}>
                   <div>
                     {w.note
-                      ? <EntryDisclosure label={dayName(w) + rating}><p className="entry-note">{w.note}</p></EntryDisclosure>
-                      : <><strong>{dayName(w)}</strong>{rating}</>}
+                      ? <EntryDisclosure label={(names.get(w.dayId) ?? '') + rating}><p className="entry-note">{w.note}</p></EntryDisclosure>
+                      : <><strong>{names.get(w.dayId)}</strong>{rating}</>}
                   </div>
                   <EditButton onClick={(e) => setEditor({ kind: 'workout', entry: w, date, anchor: e.currentTarget })} />
                 </li>
@@ -271,7 +277,7 @@ function JournalOverview({ date, workout: currentWorkout, weight: currentWeight 
         >
           <div className="weight-clip">
             {histories[kind] !== undefined && (
-              <DiaryHistory kind={kind} to={date} through={date > data.today ? date : data.today} revision={data.revision} />
+              <DiaryHistory kind={kind} to={date} through={data.today} revision={data.revision} />
             )}
           </div>
         </div>

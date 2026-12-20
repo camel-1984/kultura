@@ -25,8 +25,12 @@ const links = [
   ['/profile', 'Профиль'],
 ]
 function Shell() {
-  const { ready, data, error, refresh, canRegister } = useStore()
+  const { ready, data, error, refresh, preparePage, canRegister } = useStore()
   const { pathname, search } = useLocation()
+  function prepareTraining() {
+    preparePage('/programs')
+    preloadTrainingScreens()
+  }
   const statistics = isDesktop && statisticsPath.test(pathname)
   const bludo = isDesktop && bludoPath.test(pathname)
   const gallery = isDesktop && galleryPath.test(pathname)
@@ -68,8 +72,8 @@ function Shell() {
                     <NavLink
                       to={to}
                       data-label={label}
-                      onPointerEnter={isDesktop && to === '/programs' ? preloadTrainingScreens : undefined}
-                      onFocus={isDesktop && to === '/programs' ? preloadTrainingScreens : undefined}
+                      onPointerEnter={isDesktop && to === '/programs' ? prepareTraining : undefined}
+                      onFocus={isDesktop && to === '/programs' ? prepareTraining : undefined}
                       end={to === '/'}
                       className={
                         to === '/' && ['/progress', '/recovery'].includes(pathname) ? 'sub-active' : undefined
@@ -137,22 +141,7 @@ function safeNext(search: string) {
 }
 export function App() {
   return (
-    <BludoTransition onKeyDownCapture={(event) => {
-      const target = event.target
-      if (!(target instanceof Element)) return
-      const path = window.location.pathname
-      if (isDesktop && (bludoPath.test(path) || galleryPath.test(path) || target.closest('.bludo-link, .gallery-link') ||
-          statisticsPath.test(path) ||
-          (path === '/programs' && (event.key === 'Tab' || target.closest('.training-statistics-link'))))) return
-      if (target.matches('.appearance-toggle, .summary-export') && (event.key === 'Enter' || event.key === ' ')) return
-      const password = target instanceof HTMLInputElement && target.name.toLowerCase().includes('password')
-      const confirmation = target instanceof HTMLInputElement && target.name === 'confirmation'
-      if (event.key === 'Tab' || (event.key === 'Enter' && !password && !confirmation && !target.matches('textarea')) ||
-        (event.key === ' ' && target.matches('button, summary, input[type=checkbox], input[type=radio]')) ||
-        (target.matches('select, input[type=number]') && event.key.startsWith('Arrow'))) {
-        event.preventDefault()
-      }
-    }}>
+    <BludoTransition>
       <Provider>
         <Shell />
       </Provider>

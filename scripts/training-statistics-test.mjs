@@ -12,8 +12,12 @@ async function run(prepare, test) {
   const profile = await mkdtemp(join(tmpdir(), 'kultura-statistics-test-'))
   let app
   try {
-    const expected = createDemo(profile, prepare)
-    app = await _electron.launch({ args: [resolve('dist-desktop'), '--user-data-dir=' + profile] })
+    const expected = createDemo(profile, db => {
+      const { zone } = db.prepare('SELECT zone FROM profiles').get()
+      const today = new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(new Date())
+      return prepare(db, today)
+    })
+    app = await _electron.launch({ args: [resolve('dist-desktop'), '--kultura-test', '--user-data-dir=' + profile] })
     const page = await app.firstWindow()
     const heading = page.getByRole('heading', { name: 'Статистика', exact: true })
     await page.getByRole('link', { name: 'Тренировки', exact: true }).click()
@@ -83,19 +87,20 @@ function themed(app, mode, width, height) {
   }, { mode, width, height })
 }
 
-function hideProgram(db) {
+function hideProgram(db, today) {
   db.prepare("UPDATE program_template_days SET hidden=1 WHERE id='pull'").run()
   db.prepare("UPDATE program_templates SET hidden=1 WHERE id='ppl'").run()
-  const total = db.prepare('SELECT count(*) n FROM workouts').get().n
-  const pullCount = db.prepare(`SELECT count(*) n FROM workouts WHERE "dayId"='pull'`).get().n
-  const bestCount = db.prepare('SELECT count(*) n FROM workouts GROUP BY substr(date, 1, 7) ORDER BY n DESC LIMIT 1').get().n
-  return { total, pullCount, bestCount }
+  const total = db.prepare('SELECT count(*) n FROM workouts WHERE date<=?').get(today).n
+  const groups = db.prepare('SELECT count(DISTINCT "dayId") n FROM workouts WHERE date<=?').get(today).n
+  const pullCount = db.prepare(`SELECT count(*) n FROM workouts WHERE "dayId"='pull' AND date<=?`).get(today).n
+  const bestCount = db.prepare('SELECT count(*) n FROM workouts WHERE date<=? GROUP BY substr(date, 1, 7) ORDER BY n DESC LIMIT 1').get(today).n
+  return { total, pullCount, bestCount, groups }
 }
 
-await run(hideProgram, async (page, app, { total, pullCount, bestCount }) => {
+await run(hideProgram, async (page, app, { total, pullCount, bestCount, groups }) => {
   const consoleErrors = []
   page.on('pageerror', (error) => consoleErrors.push(error.message))
-  const group = (name) => page.getByRole('group', { name: 'Тренировочные дни' }).getByRole('button', { name: new RegExp('^' + name + ' ') })
+  const group = (name) => page.getByRole('group', { name: 'Тренировочные дни' }).getByRole('button', { name: new RegExp('^' + name + ' Push / Pull / Legs ') })
   const dates = page.getByRole('list', { name: 'Тренировки по датам' })
   const dateLabel = dates.locator('time').last()
   const ring = page.locator('path.training-orbit-sector').first()
@@ -109,7 +114,7 @@ await run(hideProgram, async (page, app, { total, pullCount, bestCount }) => {
   await expect(page.locator('.training-stats-art')).not.toHaveAttribute('data-intro', 'true')
   await expect(overviewMetrics.locator('dd strong').last()).toHaveText(String(bestCount))
   await symmetricalMetrics(overviewMetrics)
-  await expect(page.getByRole('group', { name: 'Тренировочные дни' }).getByRole('button')).toHaveCount(7)
+  await expect(page.getByRole('group', { name: 'Тренировочные дни' }).getByRole('button')).toHaveCount(Math.min(groups, 8))
   await noScroll(page)
   await screenshot(page, 'overview-light-wide')
   const hit = page.locator('path.training-orbit-hit').first()
@@ -126,7 +131,7 @@ await run(hideProgram, async (page, app, { total, pullCount, bestCount }) => {
     return ring.evaluate((path) => getComputedStyle(path).stroke)
   }).not.toBe(restingColor)
   await expect(ring).toHaveCSS('transform', 'none')
-  await expect(page.getByRole('group', { name: 'Группы тренировок' })).toHaveCount(0)
+  await expect(page.getByRole('group', { name: 'Группы тренировок' })).toHaveCount(Number(groups > 8))
   const stage = page.locator('.training-stats-stage')
   const overviewFrame = await stage.boundingBox()
 
@@ -142,7 +147,7 @@ await run(hideProgram, async (page, app, { total, pullCount, bestCount }) => {
   await expect(stage.getByRole('button', { name: '← Назад', exact: true })).toHaveCount(0)
   await expect(page.getByRole('link', { name: '← Тренировки', exact: true })).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'Статистика', exact: true })).toBeVisible()
-  await expect(page.getByRole('group', { name: 'Тренировочные дни' }).getByRole('button')).toHaveCount(7)
+  await expect(page.getByRole('group', { name: 'Тренировочные дни' }).getByRole('button')).toHaveCount(Math.min(groups, 8))
   assert.deepEqual(await stage.boundingBox(), overviewFrame)
   await expect(allDays).toBeFocused()
   await expect(overviewMetrics).toHaveCount(0)
@@ -216,7 +221,7 @@ await run((db) => db.exec('DELETE FROM workouts'), async (page, app) => {
   await noScroll(page)
 })
 
-await run((db) => db.exec('DELETE FROM workouts WHERE rowid NOT IN (SELECT max(rowid) FROM workouts)'), async (page, app) => {
+await run((db, today) => db.prepare('DELETE FROM workouts WHERE rowid <> (SELECT max(rowid) FROM workouts WHERE date<=?)').run(today), async (page, app) => {
   await themed(app, 'light', 520, 520)
   const total = page.getByTestId('training-total')
   await expect(total).toHaveText('1')
@@ -272,7 +277,7 @@ await run((db) => db.exec('DELETE FROM workouts WHERE rowid NOT IN (SELECT max(r
   assert.equal(requests, 1)
 })
 
-await run((db) => {
+await run((db, today) => {
   const base = db.prepare('SELECT owner, "programId" program, date FROM workouts LIMIT 1').get()
   const day = db.prepare('INSERT INTO program_template_days(id,"programId",name,"order",plan,hidden) VALUES(?,?,?,?,?,?)')
   const copy = db.prepare('INSERT INTO program_days(owner,"programId",id) VALUES(?,?,?)')
@@ -287,7 +292,7 @@ await run((db) => {
       workout.run(base.owner, globalThis.crypto.randomUUID(), date, id, base.program, '')
     }
   }
-  return db.prepare('SELECT count(*) n FROM workouts').get().n
+  return db.prepare('SELECT count(*) n FROM workouts WHERE date<=?').get(today).n
 }, async (page, app, total) => {
   await themed(app, 'dark', 520, 520)
   await expect(page.getByTestId('training-total')).toHaveText(String(total).replace(/(?<=\d)(?=(\d{3})+$)/g, '\u00a0'))

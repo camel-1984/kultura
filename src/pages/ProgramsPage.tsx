@@ -37,7 +37,7 @@ function ProgramEditor({ program, anchor, close }: {
         await mutate({ kind: 'program-hide', id })
         close()
       })}>
-        <TextInput name="name" label="Название программы" defaultValue={program?.name} autoFocus maxLength={100} required />
+        <TextInput name="name" label="Название программы" defaultValue={program?.name} data-autofocus maxLength={100} required />
         <fieldset className="program-blocks">
           <legend>Дни программы</legend>
           {blocks.map((day, index) => (
@@ -57,7 +57,7 @@ function ProgramEditor({ program, anchor, close }: {
 
 export function ProgramsPage() {
   const d = useDiary()
-  const { ready, trainingStatistics } = useStore()
+  const { ready, trainingStatistics, preparePage } = useStore()
   const [edit, setEdit] = useState<{ period: ProgramPeriod; anchor: HTMLElement }>()
   const [catalog, setCatalog] = useState<{ program?: Program; anchor: HTMLElement }>()
   const visible = d.programs.filter(({ hidden }) => !hidden)
@@ -68,7 +68,11 @@ export function ProgramsPage() {
       void trainingStatistics.load(d.revision).catch(() => {})
     }, { timeout: 1000 })
     return () => window.cancelIdleCallback(handle)
-  }, [d.revision, ready, trainingStatistics])
+  }, [d.revision, d.today, ready, trainingStatistics])
+  function prepareProgram(id: string) {
+    planTextScreen.preload()
+    preparePage(`/programs/${id}`)
+  }
   function prepareStatistics() {
     statisticsScreen.preload()
     void trainingStatistics.load(d.revision).catch(() => {})
@@ -86,8 +90,8 @@ export function ProgramsPage() {
       <div className="catalog program-catalog">
         {visible.map((p) => (
           <article className="program-tile" key={p.id}>
-            <Link className="tile" to={'/programs/' + p.id} onPointerEnter={planTextScreen.preload}
-              onFocus={isDesktop ? planTextScreen.preload : undefined}>{p.name}</Link>
+            <Link className="tile" to={'/programs/' + p.id} onPointerEnter={() => prepareProgram(p.id)}
+              onFocus={isDesktop ? () => prepareProgram(p.id) : undefined}>{p.name}</Link>
             <EditButton className="program-tile-edit" label={'Настроить: ' + p.name}
               onClick={(e) => setCatalog({ program: p, anchor: e.currentTarget })} />
           </article>

@@ -38,9 +38,10 @@ export default function ProgressPage() {
   const last = series.at(-1)?.values[metric],
     first = series[0]?.values[metric]
   const unit = metric === 'weight' ? 'кг' : 'см'
-  async function exportMeasurements(from: string, to: string) {
-    const history = await api<State>('state?' + new URLSearchParams({ from, to }))
-    const measurements = history.measurements.filter((m) => m.date >= from && m.date <= to)
+  async function exportMeasurements(start: string, end: string) {
+    const measurements = ready && start >= from && end <= to
+      ? d.measurements.filter(m => m.date >= start && m.date <= end)
+      : (await api<State>('state?' + new URLSearchParams({ from: start, to: end, measurementsOnly: '1' }))).measurements
     if (!measurements.length) throw new Error('За этот период замеров нет.')
     const sections = (Object.keys(metrics) as Metric[]).map((key) => {
       const unit = key === 'weight' ? 'кг' : 'см'
@@ -50,7 +51,7 @@ export default function ProgressPage() {
       })
       return markdownSection(metrics[key], [markdownTable([['Дата', (row) => row.date], [`Значение, ${unit}`, (row) => row.value]], rows)])
     }).filter(Boolean)
-    downloadMarkdown('Прогресс.md', ['# Прогресс', `Период: ${from} — ${to}. Фактические замеры.`, ...sections].join('\n\n') + '\n')
+    downloadMarkdown('Прогресс.md', ['# Прогресс', `Период: ${start} — ${end}. Фактические замеры.`, ...sections].join('\n\n') + '\n')
   }
   return (
     <>

@@ -337,6 +337,9 @@ small {
   font-size: var(--mantine-font-size-sm);
   font-weight: 500;
 }
+.workout-rating legend span {
+  color: var(--input-asterisk-color);
+}
 .workout-rating-options {
   display: flex;
   gap: 0.5rem;
@@ -466,7 +469,11 @@ small {
   font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
-.calendar-day:hover {
+.calendar-day:disabled {
+  pointer-events: none;
+  opacity: 0.45;
+}
+.calendar-day:enabled:where(:not([aria-pressed='true'])):hover {
   background: var(--selected);
 }
 .calendar-day[aria-pressed='true'] {
@@ -570,33 +577,19 @@ small {
   overflow: clip;
   text-overflow: ellipsis;
 }
-.plan-exercise {
-  display: inline-flex;
-  max-inline-size: 100%;
-  gap: 0.3em;
-  vertical-align: bottom;
-}
-.plan-exercise > :first-child {
-  min-inline-size: 0;
-  overflow: clip;
-  text-overflow: ellipsis;
-}
-.plan-exercise > :last-child {
-  flex: none;
-}
-.plan-card .plan-text ol:has(.plan-exercise-scheme) {
+.plan-card .plan-text ol {
   padding-inline-start: 1.55rem;
   font-size: 1rem;
   line-height: 1.9;
 }
-.plan-card .plan-text ol li:has(.plan-exercise-scheme) {
+.plan-card .plan-text ol li {
   overflow: visible;
 }
-.plan-card .plan-text ol li:has(.plan-exercise-scheme)::marker {
+.plan-card .plan-text ol li::marker {
   color: var(--blue);
   font-weight: 750;
 }
-.plan-card:has(.plan-exercise-scheme) {
+.plan-card:has(ol) {
   padding-inline: 1rem;
 }
 .program-export-input {

@@ -75,7 +75,7 @@
 
 .chronology-needle {
   position: absolute;
-  z-index: 3;
+  z-index: 1;
   inset: 24px auto 9px calc(100% * 2 / 3);
   width: 1px;
   transform: translateX(-50%);
@@ -105,6 +105,7 @@
 }
 
 .chronology-track {
+  z-index: 1;
   position: relative;
   width: calc(100% + var(--travel));
   height: 236px;
@@ -144,7 +145,11 @@
 
 .chronology-mass-value {
   fill: var(--blue);
-  font: 600 11px 'Golos Text Variable', sans-serif;
+  paint-order: stroke;
+  stroke: var(--card);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  font: 650 12px 'Golos Text Variable', sans-serif;
 }
 
 .chronology-workout-mark,

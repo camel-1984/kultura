@@ -149,7 +149,7 @@
     color: var(--chart-primary);
   }
 
-  & .calendar-day:hover,
+  & .calendar-day:enabled:where(:not([aria-pressed='true'])):hover,
   & .switcher [aria-pressed='true'],
   & .chronology-scales button[aria-pressed='true'] {
     box-shadow: inset 0 0 0 1px var(--field-line);

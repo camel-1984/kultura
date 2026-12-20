@@ -5,6 +5,10 @@ export type PrivateNote = { id: string; date: string; note: string; createdAt: s
 
 export type Program = { id: string; name: string; hidden: boolean }
 export type ProgramDay = { id: string; programId: string; name: string; order: number; plan: string; hidden: boolean }
+export function includesDate(period: Period, date: string) {
+  return period.start <= date && (!period.end || date < period.end || (!period.endExclusive && date === period.end))
+}
+
 export type Period = { start: string; end: string | null; endExclusive?: boolean }
 export type ProgramPeriod = Period & { id: string; programId: string; days: string; minutes: string }
 export type Stage = 'gain' | 'cut' | 'maintenance'
@@ -137,7 +141,6 @@ export type ChronologySlice = Pick<Diary, 'workouts' | 'measurements' | 'recover
 type DiaryNote = PrivateNote & { marked: boolean }
 export type State = Diary & {
   notes?: DiaryNote[]
-  chronologyStart?: string
   revision: number
   latestWeight: number | null
   programs: Program[]
@@ -148,11 +151,4 @@ export type State = Diary & {
   stageWeights: Record<string, { first: number; last: number }>
   nutritionDays: string[]
 }
-export function zonedDate(zone: string, now = new Date()) {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: zone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(now)
-}
+export { zonedDate } from './calendar.js'

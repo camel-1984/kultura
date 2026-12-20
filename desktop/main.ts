@@ -8,6 +8,9 @@ import { createLocalApi } from './api.js'
 import { createAppearance } from './appearance.js'
 import { openDiary } from './db.js'
 
+const backgroundTest = process.argv.includes('--kultura-test') && app.commandLine.hasSwitch('user-data-dir')
+if (backgroundTest && process.platform === 'darwin') app.setActivationPolicy('prohibited')
+
 const scheme = 'kultura'
 const host = 'diary'
 const appOrigin = `${scheme}://${host}`
@@ -39,6 +42,7 @@ function openWindow(
   localSession: Electron.Session,
   appearance: ReturnType<typeof createAppearance>,
   onAppearanceReady: Map<number, (revision: number) => void>,
+  onReady?: () => void,
 ) {
   const window = new BrowserWindow({
     width: 1240,
@@ -47,8 +51,10 @@ function openWindow(
     minHeight: 520,
     backgroundColor: appearances[appearance.state.style].windowBackground,
     show: false,
+    focusable: !backgroundTest,
     webPreferences: {
       session: localSession,
+      backgroundThrottling: !backgroundTest,
       preload: fileURLToPath(new URL('./appearance-preload.cjs', import.meta.url)),
       sandbox: true,
       contextIsolation: true,
@@ -68,7 +74,9 @@ function openWindow(
   function showWhenReady() {
     if (!painted || appliedRevision !== appearance.state.revision) return
     onAppearanceReady.delete(contentsId)
-    window.show()
+    if (backgroundTest) window.emit('kultura-ready')
+    else window.show()
+    onReady?.()
   }
   onAppearanceReady.set(contentsId, (revision) => {
     appliedRevision = revision
@@ -83,7 +91,8 @@ function openWindow(
   const initialPath = demo && app.commandLine.hasSwitch('preview-gallery') ? '/progress/gallery'
     : demo && app.commandLine.hasSwitch('preview-bludo') ? '/nutrition/bludo' : '/'
   void window.loadURL(appOrigin + initialPath).catch(() => {
-    dialog.showErrorBox('Культура', 'Не удалось открыть окно приложения.')
+    if (backgroundTest) console.error('Ошибка запуска Electron')
+    else dialog.showErrorBox('Культура', 'Не удалось открыть окно приложения.')
     app.quit()
   })
   return window
@@ -171,18 +180,19 @@ async function start() {
       { label: 'Полноэкранный режим', role: 'togglefullscreen', registerAccelerator: false },
     ] },
   ]))
-  const open = () => openWindow(localSession, appearance, onAppearanceReady)
+  const open = (onReady?: () => void) => openWindow(localSession, appearance, onAppearanceReady, onReady)
   app.on('activate', () => {
     appearance.syncSystemStyle()
     if (!BrowserWindow.getAllWindows().length) open()
   })
   app.on('second-instance', () => {
+    if (backgroundTest) return
     const [window] = BrowserWindow.getAllWindows()
     if (!window) return open()
     if (window.isMinimized()) window.restore()
     window.focus()
   })
-  open().once('show', () => {
+  open(() => {
     void api.preparePhotoStorage().catch(error => console.error('Не удалось обновить метаданные фотодневника:', error instanceof Error ? error.message : 'Ошибка'))
   })
 }
@@ -191,7 +201,8 @@ if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   void start().catch((error: unknown) => {
-    dialog.showErrorBox('Культура', error instanceof Error ? error.message : 'Не удалось открыть дневник.')
+    if (backgroundTest) console.error('Ошибка запуска Electron')
+    else dialog.showErrorBox('Культура', error instanceof Error ? error.message : 'Не удалось открыть дневник.')
     app.exit(1)
   })
 }

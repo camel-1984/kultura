@@ -53,13 +53,14 @@ export function queryRange(path: string, search: string, today: string, register
   const date = p.get('date') ?? ''
   if (path === '/progress' || isDesktop && /^\/progress\/gallery\/?$/.test(path)) {
     const end = p.get('to') ?? ''
-    const to = isDate(end) && (!registered || end >= registered) ? end : today
+    const to = isDate(end) && end <= today && (!registered || end >= registered) ? end : today
     const requested = p.get('from') ?? ''
     const from = isDate(requested) && (!registered || requested >= registered) ? requested : (registered ?? to)
     return { from: from > to ? to : from, to }
   }
-  const selected = isDate(date) ? date : today
+  const selected = isDate(date) && date <= today && (!registered || date >= registered) ? date : today
   const month = monthRange(selected)
+  if (month.to > today) month.to = today
   if (path === '/recovery') {
     const start = parseDate(month.from)
     start.setMonth(start.getMonth() - 11)
@@ -69,7 +70,7 @@ export function queryRange(path: string, search: string, today: string, register
 }
 function requestQuery(path: string, search: string, today: string, registered?: string | null) {
   const params = new URLSearchParams(queryRange(path, search, today, registered))
-  if (path === '/profile') params.set('chronology', '1')
+  if (/^\/progress(?:\/gallery)?\/?$/.test(path)) params.set('measurementsOnly', '1')
   if (/^\/profile\/notes\/?$/.test(path)) params.set('notes', '1')
   if (path === '/programs') params.set('training', '1')
   if (path === '/nutrition' || isDesktop && /^\/nutrition\/bludo\/?$/.test(path)) params.set('nutrition', '1')
@@ -80,6 +81,19 @@ function requestQuery(path: string, search: string, today: string, registered?: 
     if (version && /^[0-9a-f-]{36}$/i.test(version)) params.set('version', version)
   }
   return params.toString()
+}
+function cachePage(pages: Map<string, State>, key: string, page: State, active = key) {
+  const next = new Map(pages)
+  next.delete(key)
+  next.set(key, page)
+  if (next.size > 8) {
+    for (const oldest of next.keys()) {
+      if (oldest === active) continue
+      next.delete(oldest)
+      break
+    }
+  }
+  return next
 }
 function createSeriesCache<Key extends string | number, History>(read: (key: Key) => Promise<History>) {
   let entry: { key: Key; request: Promise<History>; data?: History } | undefined
@@ -117,6 +131,7 @@ function createDiaryCharts() {
   }
 }
 
+type PreparedPath = '/programs' | `/programs/${string}` | '/recovery'
 type Store = {
   charts: ReturnType<typeof createDiaryCharts>
   chronology: ReturnType<typeof createChronologyCache>
@@ -129,6 +144,7 @@ type Store = {
   ready: boolean
   canRegister: boolean
   error: string
+  preparePage: (path: PreparedPath, search?: string) => void
   refresh: () => Promise<void>
   logout: () => Promise<void>
   change: (change: Change, id: string, revision: number) => Promise<void>
@@ -153,7 +169,28 @@ export function Provider({ children }: { children: ReactNode }) {
   here.current = location
   const snapshot = useRef<Pick<State, 'today' | 'revision'> & { registered?: string | null } | null>(null)
   const pending = useRef<{ query: string; request: Promise<void>; controller: AbortController } | null>(null)
+  const prepared = useRef<{ query: string; request: Promise<State> } | null>(null)
+  function preparePage(path: PreparedPath, search = '') {
+    const current = snapshot.current
+    if (!isDesktop || !current || pending.current || !ready) return
+    const target = requestQuery(path, search, current.today, current.registered)
+    if (view.pages.has(target) || prepared.current?.query === target) return
+    const request = api<State>('state?' + target)
+    prepared.current = { query: target, request }
+    void request.then((page) => {
+      if (prepared.current?.request !== request) return
+      prepared.current = null
+      if (page.revision !== current.revision || page.today !== current.today) return
+      setView((view) => {
+        if (!view.latest || view.latest.revision !== page.revision || view.latest.today !== page.today) return view
+        return { ...view, pages: cachePage(view.pages, target, page, query) }
+      })
+    }, () => {
+      if (prepared.current?.request === request) prepared.current = null
+    })
+  }
   const clearDiary = useCallback(() => {
+    prepared.current = null
     snapshot.current = null
     chronology.reset(null)
     trainingStatistics.clear()
@@ -168,6 +205,8 @@ export function Provider({ children }: { children: ReactNode }) {
     const requested = requestQuery(pathname, search, guessed, snapshot.current?.registered)
     if (!force && pending.current?.query === requested) return pending.current.request
 
+    const preload = !force && prepared.current?.query === requested ? prepared.current.request : undefined
+    prepared.current = null
     const run = ++seq.current
     pending.current?.controller.abort()
     const controller = new AbortController()
@@ -182,7 +221,7 @@ export function Provider({ children }: { children: ReactNode }) {
         setCanRegister(Boolean(session.canRegister))
         if (session.signedIn) {
           let query = requested
-          let next = session.state ?? await read<State>('state?' + query)
+          let next = session.state ?? await (preload ?? read<State>('state?' + query))
           if (run !== seq.current) return
           const actual = requestQuery(pathname, search, next.today, next.profile?.diaryStartedOn)
           if (query !== actual) {
@@ -190,8 +229,8 @@ export function Provider({ children }: { children: ReactNode }) {
             if (!session.state) next = await read<State>('state?' + query)
             if (run !== seq.current) return
           }
-          if (snapshot.current?.revision !== next.revision) trainingStatistics.clear()
           if (snapshot.current?.revision !== next.revision || snapshot.current.today !== next.today) {
+            trainingStatistics.clear()
             chronology.reset(next.revision)
             charts.weight.clear()
             charts.rating.clear()
@@ -201,12 +240,8 @@ export function Provider({ children }: { children: ReactNode }) {
             const sameRevision = current.latest?.revision === next.revision && current.latest.today === next.today
             const cached = sameRevision ? current.pages.get(query) : undefined
             if (cached && cached === current.latest) return current
-            const pages = sameRevision ? new Map(current.pages) : new Map<string, State>()
             const latest = cached ?? next
-            pages.delete(query)
-            pages.set(query, latest)
-            const oldest = pages.keys().next().value
-            if (pages.size > 8 && oldest !== undefined) pages.delete(oldest)
+            const pages = sameRevision ? cachePage(current.pages, query, latest) : new Map([[query, latest]])
             return { latest, pages }
           })
         } else {
@@ -300,6 +335,7 @@ export function Provider({ children }: { children: ReactNode }) {
         localToday,
         ready: ready && (!data || Boolean(cached)),
         error,
+        preparePage,
         refresh,
         change,
         logout,

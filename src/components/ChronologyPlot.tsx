@@ -14,6 +14,8 @@ export type TimelineSlot = {
   other: boolean
 }
 
+const markerPadding = 8
+
 export const ChronologyPlot = memo(function ChronologyPlot({ slots, step, offset, scale, selected, programs, stages, lastDay, moving }: {
   slots: TimelineSlot[]
   step: number
@@ -27,6 +29,7 @@ export const ChronologyPlot = memo(function ChronologyPlot({ slots, step, offset
 }) {
   const gradient = useId()
   const width = slots.length * step
+  const svgWidth = width + 2 * markerPadding
   const firstIndex = slots[0].index
   const x = (index: number) => (index - firstIndex + 0.5) * step
   const periodX = (day: number, withinDay = 0) => {
@@ -50,7 +53,6 @@ export const ChronologyPlot = memo(function ChronologyPlot({ slots, step, offset
     ...sample, x: x(sample.index), y: 91 - 57 * Math.max(0, Math.min(1, (sample.value - min) / (max - min))),
   }))
   const line = smoothLine(samples)
-  const current = samples.find(({ index }) => index === selected)
 
   const periodLine = (periods: Period[], kind: 'program' | 'stage', y: number) => {
     const spans = periods.flatMap((period) => {
@@ -64,10 +66,10 @@ export const ChronologyPlot = memo(function ChronologyPlot({ slots, step, offset
       return [{ date: period.start, left, right, marker: periodX(start, 0.5) }]
     })
     const connected: { left: number; right: number }[] = []
-    for (const { left, right } of spans.sort((a, b) => a.left - b.left)) {
+    for (const { left, right, marker } of spans.sort((a, b) => a.left - b.left)) {
       const tail = connected.at(-1)
       if (tail && left <= tail.right) tail.right = Math.max(tail.right, right)
-      else connected.push({ left, right })
+      else connected.push({ left: scale === 'day' ? left : Math.max(left, marker), right })
     }
     return (
       <g className="chronology-period-line" data-kind={kind} transform={`translate(0 ${y})`}>
@@ -86,7 +88,8 @@ export const ChronologyPlot = memo(function ChronologyPlot({ slots, step, offset
   }
 
   return (
-    <svg className="chronology-plot" aria-hidden="true" style={{ left: offset }} width={width} height="236">
+    <svg className="chronology-plot" aria-hidden="true" style={{ left: offset - markerPadding }}
+      width={svgWidth} height="236" viewBox={`-${markerPadding} 0 ${svgWidth} 236`}>
       <defs>
         <linearGradient id={gradient} x2="0" y2="1">
           <stop stopColor="var(--chart-primary)" stopOpacity=".14" />
@@ -103,9 +106,11 @@ export const ChronologyPlot = memo(function ChronologyPlot({ slots, step, offset
         <circle key={sample.index} className="chronology-mass-point" data-slot-index={sample.index}
           cx={sample.x} cy={sample.y} r={sample.index === selected ? 4.75 : 3.25} />
       ))}
-      {current && <text className="chronology-mass-value" textAnchor="middle" x={current.x} y={current.y - 11}>
-        {formatNumber(current.value)} кг
-      </text>}
+      {samples.map(({ index, x, y, value }) => (
+        <text key={index} className="chronology-mass-value" textAnchor="middle" x={x} y={y - 11}>
+          {formatNumber(value)}
+        </text>
+      ))}
       {slots.map(({ index, workouts, nutrition, other }) => (
         <g key={index} transform={`translate(${x(index)} 0)`}>
           {workouts > 0 && <rect className="chronology-workout-mark" x="-7" y="173" width="14" height="4" rx="2" />}

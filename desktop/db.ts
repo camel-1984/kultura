@@ -1,3 +1,4 @@
+import { normalizePlan } from '../shared/programText.js'
 import { chmodSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync, type SQLInputValue, type StatementSync } from 'node:sqlite'
@@ -24,6 +25,7 @@ const migrations = [
   ['0016_extras_label.sql'],
   ['0017_program_history_labels.sql'],
   ['0018_caffeine_dose.sql'],
+  ['0019_exercise_names.sql'],
 ]
 
 export function openDiary(path: string, folder: URL) {
@@ -39,6 +41,9 @@ export function openDiary(path: string, folder: URL) {
       if (rebuild) sqlite.exec('PRAGMA foreign_keys = OFF')
       sqlite.exec('BEGIN IMMEDIATE')
       try {
+        if (migrations[i].includes('0019_exercise_names.sql')) {
+          sqlite.function('exercise_names', (value) => normalizePlan(String(value)))
+        }
         for (const file of migrations[i]) sqlite.exec(readFileSync(new URL(file, folder), 'utf8'))
         if (rebuild && sqlite.prepare('PRAGMA foreign_key_check').get()) throw new Error('Нарушены связи записей.')
         sqlite.exec(`PRAGMA user_version = ${i + 1}; COMMIT;`)

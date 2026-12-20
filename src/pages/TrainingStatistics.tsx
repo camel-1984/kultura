@@ -5,7 +5,7 @@ import { dayNumber } from '../../shared/calendar'
 import { TrainingOrbit, timelineX } from '../components/TrainingOrbit'
 import { formatDate, formatNumber } from '../dates'
 import { useTrainingColor } from '../trainingColors'
-import type { TrainingStatisticsGroup } from '../domain'
+import { ACCESSORY_ROUTINE_ID, type TrainingStatisticsGroup } from '../domain'
 import { observeSize } from '../observeSize'
 import { useDiary, useStore } from '../store'
 import './trainingStatistics.css'
@@ -21,6 +21,7 @@ function activitySummary(groups: TrainingStatisticsGroup[] | null, today: string
   const counts = new Map<string, number>()
   let total = 0
   for (const group of groups ?? []) {
+    if (group.dayId === ACCESSORY_ROUTINE_ID) continue
     total += group.entries.length
     for (const { date } of group.entries) {
       const month = date.slice(0, 7)
@@ -77,7 +78,6 @@ function Pager({ page, total, label, onChange }: { page: number; total: number; 
 
 export default function TrainingStatistics() {
   const { revision, today } = useDiary()
-  const trainingColor = useTrainingColor()
   const { trainingStatistics } = useStore()
   const reduced = useReducedMotion(undefined, { getInitialValueInEffect: false })
   const sceneRef = useRef<HTMLDivElement>(null)
@@ -88,6 +88,7 @@ export default function TrainingStatistics() {
   const timelineBack = useRef<HTMLButtonElement>(null)
   const wasTimeline = useRef(false)
   const [groups, setGroups] = useState(() => trainingStatistics.get(revision) ?? null)
+  const trainingColor = useTrainingColor(groups)
   const [loadError, setLoadError] = useState('')
   const [retry, setRetry] = useState(0)
   const [selection, setSelection] = useState('')
@@ -111,7 +112,7 @@ export default function TrainingStatistics() {
       if (active) setGroups(data)
     }, (error: Error) => { if (active) setLoadError(error.message) })
     return () => { active = false }
-  }, [trainingStatistics, revision, retry])
+  }, [trainingStatistics, revision, today, retry])
 
   const selected = groups?.findIndex((group) => groupKey(group) === selection) ?? -1
   const selectedGroup = groups?.[selected]
@@ -167,7 +168,7 @@ export default function TrainingStatistics() {
           </div>
         ) : !groups || !sceneWidth ? (
           <p role="status" className="training-stats-message">Собираем историю…</p>
-        ) : !total ? (
+        ) : !groups.length ? (
           <div className="training-stats-message">
             <p>Сохранённых тренировок пока нет.</p>
             <Link className="training-stats-button" to="/">Открыть Дневник</Link>
@@ -210,7 +211,7 @@ export default function TrainingStatistics() {
                   <Metric label="Текущий месяц" value={formatNumber(currentCount)}
                     detail={monthLabel.format(new Date(currentMonth + '-01'))} />
                   <Metric label="Самый активный месяц" value={formatNumber(bestCount)}
-                    detail={monthLabel.format(new Date(bestMonth + '-01'))} />
+                    detail={bestMonth ? monthLabel.format(new Date(bestMonth + '-01')) : ''} />
                 </dl>
               </>
             )}
@@ -231,7 +232,7 @@ export default function TrainingStatistics() {
           </div>
         )}
       </div>
-      {groups && total > 0 && (
+      {groups && groups.length > 0 && (
         <div className="training-stats-controls training-overview-controls" data-intro={intro || undefined}>
           <div className="training-stats-groups" role="group" aria-label="Тренировочные дни">
             {groups.slice(activePage * groupPageSize, (activePage + 1) * groupPageSize).map((group, index) => (

@@ -109,7 +109,7 @@ await withStack(async ({ origin, setup, compose, env, project }) => {
   await save({ kind: 'workout', entry: workout })
   await save({ kind: 'plan', id: id(), programId: 'ppl', key: 'pull', text: 'Weighted Pull-Up - 15 кг' })
   const editedVersion = (await state()).versions[0]
-  const restore = await save({ kind: 'version-restore', programId: 'ppl', versionId: version.id })
+  const restore = await save({ kind: 'plan-approve', programId: 'ppl', edits: { pull: version.days.pull } })
   await call('changes', restore)
   const restoredVersions = (await state()).versions
   assert.deepEqual(restoredVersions.map(({ id, number }) => [id, number]), [[version.id, 1], [editedVersion.id, 2]])
@@ -119,7 +119,7 @@ await withStack(async ({ origin, setup, compose, env, project }) => {
   const workoutAfterRestore = { ...workout, id: id() }
   await save({ kind: 'workout', entry: workoutAfterRestore })
   assert.equal((await state()).workouts.find((entry) => entry.id === workoutAfterRestore.id).versionId, version.id)
-  await save({ kind: 'version-restore', programId: 'ppl', versionId: editedVersion.id })
+  await save({ kind: 'plan-approve', programId: 'ppl', edits: { pull: editedVersion.days.pull } })
   assert.equal((await state()).versions[0].id, editedVersion.id)
   await save({ kind: 'workout', entry: { ...workout, rating: 5 } }, 400)
   await save({ kind: 'workout', entry: { ...workout, rating: 4 } })
@@ -137,7 +137,7 @@ await withStack(async ({ origin, setup, compose, env, project }) => {
   await save({ kind: 'habit', entry: habit })
   assert.equal((await state()).habits[0].end, null)
   await save({ kind: 'recovery', entry: { date: today, sleep: 8, steps: 8500, note: '', checks: [habit.id] } })
-  await save({ kind: 'supplement-take', id: habit.id, date: today, taken: false })
+  await save({ kind: 'recovery', entry: { date: today, sleep: 8, steps: 8500, note: '', supplementMarks: [{ id: habit.id, taken: false }] } })
   await save({ kind: 'habit', entry: { ...habit, archived: true } })
   await save({ kind: 'record', entry: { id: id(), name: 'Barbell Bench Press', weight: 100, date: null, reps: 2 } })
   await save({ kind: 'workout', entry: { ...workout, dayId: 'wrong' } }, 400)

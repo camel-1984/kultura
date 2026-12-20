@@ -18,7 +18,7 @@ try {
     return db.prepare("SELECT count(*) n FROM workouts WHERE date LIKE '2026-12-%'").get().n
   })
 
-  app = await _electron.launch({ args: [resolve('dist-desktop'), '--user-data-dir=' + profile] })
+  app = await _electron.launch({ args: [resolve('dist-desktop'), '--kultura-test', '--user-data-dir=' + profile] })
   const page = await app.firstWindow()
   await app.evaluate(() => {
     const SystemDate = globalThis.Date
@@ -61,6 +61,8 @@ try {
   await expect(editor.getByRole('textbox', { name: 'Заметка' })).toHaveValue('Черновик до полуночи')
 
   await open('/?date=2026-12-10', ordinary.before)
+  await expect(calendar(ordinary.after)).toBeDisabled()
+  await expect(calendar(ordinary.after)).toHaveCSS('pointer-events', 'none')
   await expect(calendar('2026-12-10')).toHaveAttribute('aria-pressed', 'true')
   await midnight(ordinary.before)
   await expect(currentDate()).toHaveAttribute('datetime', ordinary.after)
@@ -76,11 +78,13 @@ try {
 
   await open('/recovery', ordinary.before)
   await expect(currentDate()).toHaveAttribute('datetime', ordinary.before)
+  await expect(calendar(ordinary.after)).toBeDisabled()
   const steps = page.getByRole('textbox', { name: 'Шаги, шт.' })
   await steps.fill('1234')
   await midnight(ordinary.before)
   await expect(currentDate()).toHaveAttribute('datetime', ordinary.after)
   await expect(calendar(ordinary.before)).toHaveAttribute('aria-pressed', 'true')
+  await expect(calendar(ordinary.after)).toBeEnabled()
   await expect(steps).toHaveValue('1234')
   await page.locator('.recovery-day').getByRole('button', { name: 'Сохранить' }).click()
   await expect(calendar(ordinary.after)).toHaveAttribute('aria-pressed', 'true')
@@ -95,6 +99,18 @@ try {
   await open('/profile', december.before)
   const chronologyDate = page.locator('.chronology time[aria-live="polite"]')
   await expect(chronologyDate).toHaveAttribute('datetime', december.before)
+  await expect.poll(async () => {
+    await page.clock.runFor(50)
+    return page.locator('.chronology-plot').evaluate(svg => {
+      const labels = svg.querySelectorAll('.chronology-mass-value')
+      const points = [...svg.querySelectorAll('.chronology-mass-point')]
+      return points.length > 1 && labels.length === points.length && points.every((point, i) => {
+        const label = labels[i].getBoundingClientRect()
+        const dot = point.getBoundingClientRect()
+        return Math.abs(label.x + label.width / 2 - dot.x - dot.width / 2) < 1
+      })
+    })
+  }).toBe(true)
   await midnight(december.before)
   await expect(chronologyDate).toHaveAttribute('datetime', december.after)
 

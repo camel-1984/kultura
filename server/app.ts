@@ -6,7 +6,7 @@ import { z } from 'zod'
 import { db, first, Problem, assert } from './db.js'
 import { authRoutes, digest, origin } from './auth.js'
 import { envelope, validationFields } from './validation.js'
-import { chronologyQuery, chronologySlice, getState, latestValues, ratingHistory, saveChange, stateQuery, valuesQuery, weightHistory, weightQuery } from './diary.js'
+import { chronologyQuery, chronologySlice, getState, ratingHistory, saveChange, stateQuery, weightHistory, weightQuery } from './diary.js'
 
 export async function createApp() {
   const app = Fastify({
@@ -87,7 +87,6 @@ export async function createApp() {
       })
       privateApi.get('/weight-history', async (req) => weightHistory(db, req.owner, weightQuery.parse(req.query)))
       privateApi.get('/rating-history', async (req) => ratingHistory(db, req.owner, weightQuery.parse(req.query)))
-      privateApi.get('/latest-values', async (req) => latestValues(db, req.owner, valuesQuery.parse(req.query)))
       privateApi.post('/changes', async (req) => {
         const body = envelope.parse(req.body)
         return db.transaction((tx) => saveChange(tx, req.owner, body, sql`FOR UPDATE`))
