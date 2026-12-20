@@ -1,31 +1,15 @@
-import { Children, type ReactNode, memo, useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { Textarea } from '@mantine/core'
 import Markdown from 'react-markdown'
 import remarkBreaks from 'remark-breaks'
 import { Dialog, Form, InvalidFields } from './Forms'
-import { exerciseLine, hasLongExerciseName, normalizePlan } from '../../shared/programText'
+import { hasLongExerciseName, normalizePlan } from '../../shared/programText'
 
-function exerciseRows(children: ReactNode) {
-  return Children.map(children, (child) => {
-    const match = typeof child === 'string' ? exerciseLine(child) : null
-    if (!match) return child
-    return <span className={match.groups?.scheme ? 'plan-exercise plan-exercise-scheme' : 'plan-exercise'}
-      title={match[1] + ' ' + match[2]}>
-      <span>{match[1]}</span>
-      <span>{' '}{match[2]}</span>
-    </span>
-  })
-}
-
-const planComponents = {
-  p: ({ children }: { children?: ReactNode }) => <p>{exerciseRows(children)}</p>,
-  li: ({ children }: { children?: ReactNode }) => <li>{exerciseRows(children)}</li>,
-}
 const plugins = [remarkBreaks]
 const PlanMarkdown = memo(function PlanMarkdown({ text }: { text: string }) {
   return (
     <div className="plan-text">
-      <Markdown skipHtml disallowedElements={['img']} remarkPlugins={plugins} components={planComponents}>
+      <Markdown skipHtml disallowedElements={['img']} remarkPlugins={plugins}>
         {text}
       </Markdown>
     </div>
@@ -60,7 +44,7 @@ function PlanEditor({
     <Dialog title={name} anchor={anchor} close={close}>
       <Form
         label="В черновик"
-        saveDisabled={draft.trim() === text.trim()}
+        saveDisabled={normalizePlan(draft).trim() === text.trim()}
         submit={async () => {
           const next = normalizePlan(draft)
           if (hasLongExerciseName(next, text)) throw new InvalidFields(['plan'])
@@ -76,6 +60,7 @@ function PlanEditor({
         <Textarea
           name="plan"
           label="План дня"
+          description="По одному названию упражнения в строке, без подходов, повторений и веса."
           value={draft}
           onChange={(e) => setDraft(e.currentTarget.value)}
           maxLength={64000}
