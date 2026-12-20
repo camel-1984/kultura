@@ -112,7 +112,7 @@ export default function TrainingStatistics() {
       if (active) setGroups(data)
     }, (error: Error) => { if (active) setLoadError(error.message) })
     return () => { active = false }
-  }, [trainingStatistics, revision, retry])
+  }, [trainingStatistics, revision, today, retry])
 
   const selected = groups?.findIndex((group) => groupKey(group) === selection) ?? -1
   const selectedGroup = groups?.[selected]

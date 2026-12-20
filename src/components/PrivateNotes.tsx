@@ -1,6 +1,7 @@
+import { NotePasswordFields, type NoteAccess } from './NotePasswordFields'
 import { EditButton } from './EditButton'
 import { useEffect, useState } from 'react'
-import { Button, Textarea, TextInput } from '@mantine/core'
+import { Button, Textarea } from '@mantine/core'
 import { formatNoteDate } from '../dates'
 import { downloadMarkdown } from '../download'
 import { markdownNoteDate, markdownText } from '../../shared/markdownExport'
@@ -13,7 +14,7 @@ type Response = { entries: PrivateNote[] | null }
 
 export function PrivateNotes({ today, zone, registered }: { today: string; zone: string; registered?: string | null }) {
   const [entries, setEntries] = useState<Response['entries']>()
-  const [access, setAccess] = useState<{ configured: boolean; hasLegacy: boolean }>()
+  const [access, setAccess] = useState<NoteAccess>()
   const [prompt, setPrompt] = useState<HTMLElement>()
   const [exportAnchor, setExportAnchor] = useState<HTMLElement>()
   const [editor, setEditor] = useState<{ anchor: HTMLElement; entry?: PrivateNote }>()
@@ -22,7 +23,7 @@ export function PrivateNotes({ today, zone, registered }: { today: string; zone:
 
   useEffect(() => {
     let active = true
-    void api<Response & { configured: boolean; hasLegacy: boolean }>('private-notes').then(({ entries, configured, hasLegacy }) => {
+    void api<Response & NoteAccess>('private-notes').then(({ entries, configured, hasLegacy }) => {
       if (active) {
         setEntries(entries?.filter(({ date }) => !registered || date >= registered) ?? null)
         setAccess({ configured, hasLegacy })
@@ -94,17 +95,7 @@ export function PrivateNotes({ today, zone, registered }: { today: string; zone:
             setError('')
             setPrompt(undefined)
           }}>
-            {access.hasLegacy && (
-              <TextInput type="password" name="previousPassword" label="Пароль аккаунта" autoFocus
-                autoComplete="current-password" maxLength={256} required />
-            )}
-            <TextInput type="password" name="password" autoFocus={!access.hasLegacy} label={access.configured ? 'Пароль' : 'Новый пароль'}
-              autoComplete={access.configured ? 'current-password' : 'new-password'}
-              minLength={access.configured ? undefined : 4} maxLength={256} required />
-            {!access.configured && (
-              <TextInput type="password" name="confirmation" label="Повторите пароль"
-                autoComplete="new-password" maxLength={256} required />
-            )}
+            <NotePasswordFields {...access} />
           </Form>
         </Dialog>
       )}
@@ -113,7 +104,15 @@ export function PrivateNotes({ today, zone, registered }: { today: string; zone:
       )}
       {editor && (
         <PrivateNoteEditor entry={editor.entry} today={today} registered={registered ?? today} anchor={editor.anchor}
-          close={() => setEditor(undefined)} update={(next) => setEntries(next?.filter(({ date }) => !registered || date >= registered) ?? null)} />
+          close={() => setEditor(undefined)} update={(id, next) => setEntries((current) => {
+            if (!current) return current
+            const rest = current.filter(item => item.id !== id)
+            if (!next) return rest
+            const index = rest.findIndex(item => item.date < next.date ||
+              (item.date === next.date && (item.createdAt ?? '') < (next.createdAt ?? '')))
+            rest.splice(index < 0 ? rest.length : index, 0, next)
+            return rest
+          })} />
       )}
     </section>
   )
@@ -145,12 +144,12 @@ function PrivateNoteEditor({ entry, anchor, close, today, registered, update }: 
   close: () => void
   today: string
   registered: string
-  update: (entries: Response['entries']) => void
+  update: (id: string, next?: PrivateNote) => void
 }) {
   const id = useIdForEntry(entry?.id)
   async function save(action: 'save' | 'remove', body: object) {
-    const next = await api<Response>('private-notes/' + action, body)
-    update(next.entries)
+    const next = await api<{ entry?: PrivateNote }>('private-notes/' + action, body)
+    update(id, next.entry)
     close()
   }
 

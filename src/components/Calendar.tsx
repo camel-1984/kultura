@@ -26,10 +26,11 @@ export function Calendar({
   onSelect: (value: string) => void
 }) {
   const active = parseDate(min && date < min ? min : date)
+  const latest = parseDate(today)
   const earliest = min ? parseDate(min) : undefined
   const selectMonth = (year: number, month: number) => {
     const next = dateValue(new Date(year, month, 1))
-    onSelect(min && next < min ? min : next)
+    onSelect(next > today ? today : min && next < min ? min : next)
   }
   const year = active.getFullYear()
   const month = active.getMonth()
@@ -47,7 +48,9 @@ export function Calendar({
           <Picker
             name="month"
             label="Месяц"
-            data={months.filter(({ value }) => year !== earliest?.getFullYear() || Number(value) >= earliest.getMonth())}
+            data={months.filter(({ value }) =>
+              (year !== earliest?.getFullYear() || Number(value) >= earliest.getMonth()) &&
+              (year !== latest.getFullYear() || Number(value) <= latest.getMonth()))}
             value={String(month)}
             onChange={(value) => { if (value !== null) selectMonth(year, Number(value)) }}
           />
@@ -58,14 +61,14 @@ export function Calendar({
             type="number"
             inputMode="numeric"
             min={earliest?.getFullYear() ?? 1000}
-            max={9999}
+            max={latest.getFullYear()}
             w="6rem"
             defaultValue={year}
             onChange={(event) => event.currentTarget.removeAttribute('aria-invalid')}
             onBlur={(event) => {
               const input = event.currentTarget
               const value = input.valueAsNumber
-              if (!Number.isInteger(value) || value < (earliest?.getFullYear() ?? 1000) || value > 9999) input.setAttribute('aria-invalid', 'true')
+              if (!Number.isInteger(value) || value < (earliest?.getFullYear() ?? 1000) || value > latest.getFullYear()) input.setAttribute('aria-invalid', 'true')
               else if (value !== year) selectMonth(value, month)
             }}
           />
@@ -96,6 +99,7 @@ export function Calendar({
                     <button
                       type="button"
                       className="calendar-day"
+                      disabled={cell > today}
                       aria-pressed={date === cell}
                       aria-current={isToday ? 'date' : undefined}
                       aria-label={`${formatDate(cell)}${hasEntry ? ', есть записи' : ''}`}

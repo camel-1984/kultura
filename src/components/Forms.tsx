@@ -291,10 +291,7 @@ export function Dialog({
   return (
     <Modal
       opened
-      closeOnEscape={false}
       closeOnClickOutside={!overlayShortcut}
-      trapFocus={false}
-      returnFocus={false}
       onClose={closeIfIdle}
       title={title}
       closeButtonProps={{ 'aria-label': 'Закрыть' }}

@@ -69,10 +69,10 @@ async function withBrowser(test) {
     let app
     let passed = false
     const launch = async () => {
-      const profileArg = '--user-data-dir=' + profile
+      const profileArgs = ['--kultura-test', '--user-data-dir=' + profile]
       app = await _electron.launch({
         executablePath,
-        args: executablePath ? [profileArg] : [resolve('dist-desktop'), profileArg],
+        args: executablePath ? profileArgs : [resolve('dist-desktop'), ...profileArgs],
       })
       await app.evaluate(({ nativeTheme }) => { nativeTheme.themeSource = 'light' })
       const page = await app.firstWindow()
@@ -80,8 +80,9 @@ async function withBrowser(test) {
       await expect(page).toHaveTitle('Культура')
       const chrome = await app.evaluate(({ BrowserWindow }) => {
         const [window] = BrowserWindow.getAllWindows()
-        return { title: window.getTitle(), topInset: window.getContentBounds().y - window.getBounds().y }
+        return { visible: window.isVisible(), focused: window.isFocused(), title: window.getTitle(), topInset: window.getContentBounds().y - window.getBounds().y }
       })
+      expect(chrome.visible || chrome.focused).toBe(false)
       expect(chrome.title).toBe('')
       expect(chrome.topInset).toBeGreaterThan(0)
       await page.setViewportSize(viewport)
@@ -146,9 +147,14 @@ await withBrowser(async ({ origin, setup, page: p, browser, restart, captureDown
     })
     return { ok: response.ok, status: response.status, body: await response.json().catch(() => null) }
   }, { path, data })
+  let expectFutureNoteDenial = false
   function monitor(page) {
     page.on('pageerror', (error) => errors.push(error.message))
     page.on('console', (message) => {
+      if (expectFutureNoteDenial && /status of 400/.test(message.text()) && message.location().url.endsWith('/api/private-notes/save')) {
+        expectFutureNoteDenial = false
+        return
+      }
       const expectedPrivateDenial = /status of 403/.test(message.text()) &&
         /\/api\/(?:private-notes\/(?:save|unlock)|diary-export(?:\/verify)?)$/.test(message.location().url)
       if (message.type() === 'error' && !expectedPrivateDenial && !/net::ERR_FAILED|status of (?:401|409)/.test(message.text()))
@@ -267,7 +273,25 @@ await withBrowser(async ({ origin, setup, page: p, browser, restart, captureDown
       await change({ kind: 'nutrition-day', date: old, completed: true })
       await change({ kind: 'habit', entry: { id: habit, name: 'Тестовый креатин', kind: 'supplement', archived: false, start: old, end: null, dose: 5, unit: 'g', autoMark: false } })
       await change({ kind: 'recovery', entry: { date: today, sleep: 8, steps: 9500, note: 'Хороший сон', supplementMarks: [{ id: habit, taken: true, quantity: { dose: 5, unit: 'g' } }] } })
-      expect((await request('/api/private-notes/setup', { password: '4572' })).ok).toBe(true)
+      await change({ kind: 'record', entry: { id: randomUUID(), name: 'Barbell Back Squat', date: null, weight: 80, reps: 2 } })
+      await button('Сводка').click()
+      const setup = p.getByRole('dialog')
+      await expect(setup.getByLabel('Новый пароль')).toBeFocused()
+      await setup.getByLabel('Новый пароль').fill('4572')
+      await p.keyboard.press('Tab')
+      await expect(setup.getByLabel('Повторите пароль')).toBeFocused()
+      await setup.getByLabel('Повторите пароль').fill('4572')
+      await setup.getByRole('button', { name: 'Задать пароль' }).click()
+      await expect(setup.getByLabel(/Начало/)).toBeVisible()
+      await p.keyboard.press('Escape')
+      await expect(setup).toHaveCount(0)
+      expect((await request('/api/private-notes')).body.entries).toBeNull()
+      expect((await request('/api/private-notes/unlock', { password: '4572' })).ok).toBe(true)
+      const futureDate = new Date(Date.parse(today) + 86400000).toISOString().slice(0, 10)
+      expectFutureNoteDenial = true
+      const rejected = await request('/api/private-notes/save', { id: randomUUID(), date: futureDate, note: 'Будущая запись' })
+      expect(rejected.status).toBe(400)
+      expect(rejected.body.fields).toEqual(['date'])
       for (const [date, note] of [[old, 'Старая закрытая запись'], [today, 'Новая закрытая запись']])
         expect((await request('/api/private-notes/save', { id: randomUUID(), date, note })).ok).toBe(true)
       expect((await request('/api/private-notes/lock', {})).ok).toBe(true)
@@ -307,6 +331,7 @@ await withBrowser(async ({ origin, setup, page: p, browser, restart, captureDown
       expect(full).toContain('## Поза\n\nСнимков за период: 3.')
       expect(full).toContain('| ' + earlyPhotoDate + ' | 2 |')
       expect(full).toContain('| ' + today + ' | 2 |')
+      expect(full).toContain('Barbell Back Squat')
       expect(full).not.toContain('4572')
       for (const text of ['Transient Press', 'Upper / Lower', 'Порядок активации', '&amp;', 'bludo/Entries/']) expect(full).not.toContain(text)
       expect(full.match(/Flat Dumbbell Press/g)).toHaveLength(1)
@@ -321,6 +346,8 @@ await withBrowser(async ({ origin, setup, page: p, browser, restart, captureDown
       const filtered = await readFile(filteredPath, 'utf8')
       for (const part of ['Старая закрытая запись', 'Старый замер', 'Историческая тренировка']) expect(filtered).not.toContain(part)
       expect(filtered).not.toContain('Decline Dumbbell Press')
+      expect(filtered).not.toContain('Barbell Back Squat')
+      expect(filtered).not.toContain('Шаблон программы')
       expect(filtered).toContain('## Блюдо\n\nСнимков за период: 2.')
       expect(filtered).toContain('## Поза\n\nСнимков за период: 1.')
       expect(filtered).not.toContain('| ' + earlyPhotoDate + ' | 2 |')
@@ -339,6 +366,36 @@ await withBrowser(async ({ origin, setup, page: p, browser, restart, captureDown
       await dialog.getByRole('button', { name: 'Скачать .md' }).click()
       await expect(secret).toBeVisible()
       expect(errors).toEqual([])
+      const history = async () => (await request('/api/state?from=' + old + '&to=' + today + '&program=ppl')).body
+      const previous = await history()
+      const original = previous.workouts.find(w => w.dayId === push.id).versionId
+      await change({ kind: 'program-save', id: 'ppl', name: 'Push / Pull / Legs',
+        days: state.days.filter(d => d.programId === 'ppl' && d.id !== push.id && !d.hidden).map(({ id, name }) => ({ id, name })) })
+      const after = await history()
+      expect(after.versions[0].days).not.toHaveProperty(push.id)
+      expect(after.workouts.find(w => w.dayId === push.id).versionId).toBe(original)
+      const archive = (await request('/api/state?from=' + old + '&to=' + today + '&program=ppl&version=' + original)).body
+      expect(archive.versions.find(v => v.id === original).days[push.id]).toBe('Decline Dumbbell Press')
+      const past = (await request('/api/diary-export', { password: '4572', from: old, to: old })).body.markdown
+      expect(past).toContain('Decline Dumbbell Press')
+      expect(past).not.toContain('Flat Dumbbell Press')
+      expect(past).not.toContain('Full Body')
+      await change({ kind: 'workout', entry: { id: randomUUID(), date: today, dayId: 'accessory-routine', rating: null, note: '' } })
+      const yesterday = new Date(Date.parse(today) - 86400000).toISOString().slice(0, 10)
+      const mass = state.measurements.find(m => m.date === today && m.values.weight !== undefined)
+      for (const [date, weight, id] of [[yesterday, 74.5, randomUUID()], [today, 75, mass.id]]) {
+        await change({ kind: 'measurement', entry: { id, date, values: { weight }, note: '' } })
+      }
+      await p.goto(origin + '/profile')
+      const graph = p.locator('.chronology')
+      await expect(graph.locator('.chronology-mass-value')).toHaveText(['74,5', '75'])
+      await expect(graph.locator('.chronology-workout-mark')).toHaveCount(0)
+      await expect(graph.getByRole('article').filter({ hasText: 'За 7 дней' }).locator('dd').first()).toHaveText('0')
+      const points = await graph.locator('.chronology-mass-point').evaluateAll(nodes => nodes.map(n => Number(n.getAttribute('cy'))))
+      expect(points.at(-2) - points.at(-1)).toBeGreaterThan(0)
+      const number = await graph.locator('.chronology-mass-value').last().boundingBox()
+      const point = await graph.locator('.chronology-mass-point').last().boundingBox()
+      expect(Math.abs(number.x + number.width / 2 - point.x - point.width / 2)).toBeLessThan(1)
       console.log('Проверена полная выгрузка с закрытыми и открытыми записями, повторная блокировка и выбор периода.')
       return
     }
@@ -1056,8 +1113,7 @@ await withBrowser(async ({ origin, setup, page: p, browser, restart, captureDown
     await editWorkout.click()
     await expect(field('Заметка')).toHaveValue('Тяжёлая тяга')
     await field('Заметка').press('Escape')
-    await expect(p.getByRole('dialog')).toBeVisible()
-    await button('Закрыть').click()
+    await expect(p.getByRole('dialog')).toHaveCount(0)
 
     if (native) {
       await button('Отметить тренировку').click()
@@ -1073,8 +1129,8 @@ await withBrowser(async ({ origin, setup, page: p, browser, restart, captureDown
       await expect(accessory).toBeVisible()
       await link('Тренировки').click()
       const activity = p.locator('.training-activity')
-      await expect(activity.getByRole('link', { name: /^Extras / })).toBeVisible()
-      await expect(activity.getByRole('link', { name: /^Pull / })).toBeVisible()
+      await expect(activity.getByRole('link', { name: /^Pull\s*\+\s*Extras / })).toBeVisible()
+      await expect(activity.getByRole('link', { name: /^Extras / })).toHaveCount(0)
       await link('Статистика').click()
       await expect(p.locator('.training-group-label').getByText('Extras', { exact: true })).toBeVisible()
       await link('Дневник').click()
@@ -1335,11 +1391,13 @@ await withBrowser(async ({ origin, setup, page: p, browser, restart, captureDown
     await expect(nutritionToday.locator('.nutrition-short-date')).toHaveText(/^\d{2}\.\d{2}$/)
     await expect(nutrition.locator('.nutrition-short-date')).toHaveCount(7)
     await expect(nutrition.locator('.nutrition-weekday')).toHaveCount(7)
+    const weeklyHeight = (await nutrition.boundingBox()).height
     const nutritionPeriodButtons = nutritionPeriods.getByRole('button')
     const nutritionPeriodBounds = await buttonBounds(nutritionPeriodButtons)
     for (const days of [30, 90, 365]) {
       await nutritionPeriods.getByRole('button', { name: days + ' дней', exact: true }).click()
       await expect(nutritionDates).toHaveCount(days)
+      expect((await nutrition.boundingBox()).height).toBeGreaterThanOrEqual(weeklyHeight)
       expect(await buttonBounds(nutritionPeriodButtons)).toEqual(nutritionPeriodBounds)
       if (days === 90) {
         await expect(nutrition.locator('.nutrition-quarter-row')).toHaveCount(3)
@@ -1505,7 +1563,8 @@ await withBrowser(async ({ origin, setup, page: p, browser, restart, captureDown
     const futureDate = tomorrow.toISOString().slice(0, 10)
     await p.goto(origin + '/recovery?date=' + futureDate)
     await expect(heading('Восстановление')).toBeVisible()
-    await expect(field('Креатин')).toHaveCount(0)
+    await expect(p.locator('.calendar-day[aria-current="date"]')).toHaveAttribute('aria-pressed', 'true')
+    await expect(field('Креатин')).toBeChecked()
     const past = new Date(activeRecovery.today)
     past.setUTCDate(past.getUTCDate() - 2)
     const recoveryOnly = past.toISOString().slice(0, 10)
@@ -1530,7 +1589,8 @@ await withBrowser(async ({ origin, setup, page: p, browser, restart, captureDown
     await expect(field('Креатин')).toBeChecked()
     await p.goto(origin + '/recovery?date=' + futureDate)
     await expect(heading('Восстановление')).toBeVisible()
-    await expect(field('Креатин')).toHaveCount(0)
+    await expect(p.locator('.calendar-day[aria-current="date"]')).toHaveAttribute('aria-pressed', 'true')
+    await expect(field('Креатин')).toBeChecked()
     await button('Добавить').click()
     await field('Название').fill('Цинк')
     await field('Дата начала').fill(earlier.split('-').reverse().join('.'))
@@ -1637,9 +1697,9 @@ await withBrowser(async ({ origin, setup, page: p, browser, restart, captureDown
     const markerBox = await stageMarker.boundingBox()
     await p.mouse.click(markerBox.x + markerBox.width / 2, markerBox.y + markerBox.height / 2)
     await expect(selectedDay).toHaveAttribute('datetime', earlier.slice(0, 7) + '-01')
-    const priorLabel = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' }).format(new Date(earlier + 'T12:00:00'))
-    await chronology.getByRole('group', { name: 'Даты с записями' })
-      .getByRole('button', { name: priorLabel, exact: true }).click()
+    await chronology.getByRole('button', { name: 'К дате' }).click()
+    await chronology.getByRole('textbox', { name: 'Перейти к дате' }).fill(earlier.split('-').reverse().join('.'))
+    await chronology.getByRole('button', { name: 'Открыть дату' }).click()
     await expect(selectedDay).toHaveAttribute('datetime', earlier)
     await expect(chronology.getByText('84,6 кг', { exact: true }).last()).toBeVisible()
     await chronology.getByRole('button', { name: 'К дате' }).click()

@@ -5,7 +5,7 @@ export function launchPhotoApp(profile) {
   const executablePath = process.env.KULTURA_EXECUTABLE
   return _electron.launch({
     executablePath,
-    args: [...(executablePath ? [] : [resolve('dist-desktop')]), '--user-data-dir=' + profile],
+    args: [...(executablePath ? [] : [resolve('dist-desktop')]), '--kultura-test', '--user-data-dir=' + profile],
   })
 }
 

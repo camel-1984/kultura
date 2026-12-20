@@ -103,13 +103,11 @@ const changes = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('measurement'), entry: measure }),
   z.object({ kind: z.literal('habit'), entry: habit }),
   z.object({ kind: z.literal('recovery'), entry: recovery }),
-  z.object({ kind: z.literal('supplement-take'), id, date, taken: z.boolean() }),
   z.object({ kind: z.literal('supplement-archive'), id }),
   z.object({ kind: z.literal('supplement-delete'), id }),
   z.object({ kind: z.literal('plan'), id, programId: shortId, key: shortId, text: plan }),
   z.object({ kind: z.literal('plan-approve'), programId: shortId, edits: programEdits }),
   z.object({ kind: z.literal('version-notes'), versionId: id, programId: shortId, notes: plan }),
-  z.object({ kind: z.literal('version-restore'), versionId: id, programId: shortId }),
   z.object({ kind: z.literal('version-delete'), versionId: id, programId: shortId }),
   z.object({
     kind: z.literal('delete'),

@@ -4,10 +4,10 @@ import { sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { assert, first, Problem } from '../server/data.js'
 import {
-  chronologyQuery, chronologySlice, getState, latestValues, ratingHistory, saveChange, stateQuery, valuesQuery, weightHistory, weightQuery,
+  chronologyQuery, chronologySlice, getState, ratingHistory, saveChange, stateQuery, weightHistory, weightQuery,
 } from '../server/diary.js'
 import { credentials, envelope, validationFields } from '../server/validation.js'
-import { PRIVATE_NOTE_MAX_LENGTH } from '../shared/model.js'
+import { PRIVATE_NOTE_MAX_LENGTH, zonedDate } from '../shared/model.js'
 import { readTrainingStatistics } from './training-statistics.js'
 import { createPrivateNotes } from './private-notes.js'
 import { createBludo, createPhotoChoices } from './bludo.js'
@@ -35,6 +35,13 @@ export function createLocalApi(db: ReturnType<typeof openDiary>, profile: string
     return { bludo: food, pose }
   }
 
+  let preparedPhotos: ReturnType<typeof photoLibraries> | undefined
+
+  async function notesAccess(owner: string) {
+    const configured = Boolean(await first(cx, sql`SELECT 1 FROM private_note_credentials WHERE owner=${owner}`))
+    const hasLegacy = !configured && Boolean(await first(cx, sql`SELECT 1 FROM private_notes WHERE owner=${owner} LIMIT 1`))
+    return { configured, hasLegacy }
+  }
   async function verifyPrivateNotesPassword(owner: string, password: string) {
     assert(Date.now() >= nextUnlock, 429, 'Подождите немного перед следующей попыткой.')
     const saved = await first<{ salt: string; verifier: string }>(
@@ -95,6 +102,7 @@ export function createLocalApi(db: ReturnType<typeof openDiary>, profile: string
       case 'POST /api/logout':
         await body()
         privateNotes.lock()
+        preparedPhotos = undefined
         choices.clear()
         bludo.reset()
         progressPhotos.reset()
@@ -105,17 +113,21 @@ export function createLocalApi(db: ReturnType<typeof openDiary>, profile: string
     assert(account?.unlocked, 401, 'Войдите в аккаунт.')
     if (isPhotoRoute(url.pathname)) {
       const library = url.pathname.startsWith('/api/bludo') ? bludo : progressPhotos
-      const result = await library.handle(request, url, body)
-      return result instanceof Response ? result : respond(result)
+      try {
+        const result = await library.handle(request, url, body)
+        return result instanceof Response ? result : respond(result)
+      } finally {
+        if (request.method !== 'GET') preparedPhotos = undefined
+      }
     }
     switch (route) {
       case 'GET /api/private-notes': {
-        const configured = Boolean(await first(cx, sql`SELECT 1 FROM private_note_credentials WHERE owner=${account.id}`))
-        const hasLegacy = !configured && Boolean(await first(cx, sql`SELECT 1 FROM private_notes WHERE owner=${account.id} LIMIT 1`))
+        const { configured, hasLegacy } = await notesAccess(account.id)
         return respond({ entries: await privateNotes.list(account.id), configured, hasLegacy })
       }
       case 'POST /api/private-notes/setup': {
-        const { password, previousPassword } = z.strictObject({
+        const { password, previousPassword, exportOnly } = z.strictObject({
+          exportOnly: z.boolean().optional(),
           password: z.string().min(4).max(256), previousPassword: credentials.shape.password.optional(),
         }).parse(await body())
         assert(Date.now() >= nextUnlock, 429, 'Подождите немного перед следующей попыткой.')
@@ -147,6 +159,7 @@ export function createLocalApi(db: ReturnType<typeof openDiary>, profile: string
               notes.lock()
             }
           })
+          if (exportOnly) return respond({ ok: true })
           privateNotes.unlock(Buffer.from(derived.subarray(32)))
         } finally {
           derived.fill(0)
@@ -161,11 +174,13 @@ export function createLocalApi(db: ReturnType<typeof openDiary>, profile: string
       case 'POST /api/diary-export/verify': {
         const { password } = z.strictObject({ password: credentials.shape.password.optional() }).parse(await body())
         if (!privateNotes.unlocked) {
-          if (password === undefined) return respond({ requiresPassword: true })
+          if (password === undefined) return respond({ requiresPassword: true, ...await notesAccess(account.id) })
           const key = await verifyPrivateNotesPassword(account.id, password)
           key.fill(0)
         }
-        const { from, to } = await exportBounds(cx, account.id, await photoLibraries())
+        const photos = photoLibraries()
+        preparedPhotos = photos
+        const { from, to } = await exportBounds(cx, account.id, await photos)
         return respond({ from, to })
       }
       case 'POST /api/diary-export': {
@@ -178,11 +193,14 @@ export function createLocalApi(db: ReturnType<typeof openDiary>, profile: string
           notes.unlock(await verifyPrivateNotesPassword(account.id, password))
         }
         try {
-          const photos = await photoLibraries()
+          const snapshot = preparedPhotos
+          preparedPhotos = undefined
+          const photos = await (snapshot ?? photoLibraries())
           const bounds = await exportBounds(cx, account.id, photos)
           assert(from >= bounds.from && to <= bounds.to, 400, 'Проверьте период.')
-          return respond({ markdown: await exportDiary(cx, account.id, { from, to },
-            (await notes.list(account.id))!, photos, bounds.zone) })
+          return respond({ markdown: await exportDiary(cx, account.id,
+            { from, to, fullHistory: from !== to && from === bounds.from && to === bounds.to },
+            (await notes.list(account.id, { from, to }))!, photos, bounds.zone) })
         } finally {
           if (notes !== privateNotes) notes.lock()
         }
@@ -195,16 +213,17 @@ export function createLocalApi(db: ReturnType<typeof openDiary>, profile: string
         const note = z.strictObject({
           id: z.uuid(), date: z.iso.date(), note: z.string().trim().min(1).max(PRIVATE_NOTE_MAX_LENGTH),
         }).parse(await body())
-        const profile = await first<{ diaryStartedOn: string }>(cx,
-          sql`SELECT "diaryStartedOn" FROM profiles WHERE owner=${account.id}`)
-        assert(!profile || note.date >= profile.diaryStartedOn, 400, 'Дата раньше регистрации.', ['date'])
-        await privateNotes.save(account.id, note)
-        return respond({ entries: await privateNotes.list(account.id) })
+        const profile = await first<{ diaryStartedOn: string; zone: string }>(cx,
+          sql`SELECT "diaryStartedOn",zone FROM profiles WHERE owner=${account.id}`)
+        assert(profile, 409, 'Сначала заполните профиль.')
+        assert(note.date >= profile.diaryStartedOn && note.date <= zonedDate(profile.zone),
+          400, 'Дата вне диапазона дневника.', ['date'])
+        return respond({ entry: await privateNotes.save(account.id, note) })
       }
       case 'POST /api/private-notes/remove': {
         const { id } = z.strictObject({ id: z.uuid() }).parse(await body())
         await privateNotes.remove(account.id, id)
-        return respond({ entries: await privateNotes.list(account.id) })
+        return respond({ ok: true })
       }
       case 'GET /api/training-statistics':
         return respond(await readTrainingStatistics(cx, account.id))
@@ -216,8 +235,6 @@ export function createLocalApi(db: ReturnType<typeof openDiary>, profile: string
         return respond(await weightHistory(cx, account.id, weightQuery.parse(query)))
       case 'GET /api/rating-history':
         return respond(await ratingHistory(cx, account.id, weightQuery.parse(query)))
-      case 'GET /api/latest-values':
-        return respond(await latestValues(cx, account.id, valuesQuery.parse(query)))
       case 'POST /api/changes': {
         const change = envelope.parse(await body())
         return respond(await db.transaction((tx) => saveChange(tx, account.id, change)))

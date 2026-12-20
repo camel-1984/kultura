@@ -37,7 +37,7 @@ function ProgramEditor({ program, anchor, close }: {
         await mutate({ kind: 'program-hide', id })
         close()
       })}>
-        <TextInput name="name" label="Название программы" defaultValue={program?.name} autoFocus maxLength={100} required />
+        <TextInput name="name" label="Название программы" defaultValue={program?.name} data-autofocus maxLength={100} required />
         <fieldset className="program-blocks">
           <legend>Дни программы</legend>
           {blocks.map((day, index) => (
@@ -68,7 +68,7 @@ export function ProgramsPage() {
       void trainingStatistics.load(d.revision).catch(() => {})
     }, { timeout: 1000 })
     return () => window.cancelIdleCallback(handle)
-  }, [d.revision, ready, trainingStatistics])
+  }, [d.revision, d.today, ready, trainingStatistics])
   function prepareStatistics() {
     statisticsScreen.preload()
     void trainingStatistics.load(d.revision).catch(() => {})

@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Button } from '@mantine/core'
 import { formatDate, isDate, parseDate } from '../dates'
+import { ACCESSORY_ROUTINE_ID } from '../domain'
 import { useDiary } from '../store'
 import { DayField } from './Forms'
 import { LoadingRegion, SkeletonBlock } from './Skeleton'
@@ -14,6 +15,7 @@ import './chronology.css'
 const fullDate = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'full' })
 const scales = { day: 'Дни', week: 'Недели', month: 'Месяцы' } satisfies Record<ChronologyScale, string>
 const scaleList = Object.keys(scales) as ChronologyScale[]
+const mainWorkout = (day: ChronologyDay) => Number(day.workouts.some(({ dayId }) => dayId !== ACCESSORY_ROUTINE_ID))
 const hasEntry = (day: ChronologyDay) => day.workouts.length > 0 || day.measurements.length > 0 ||
   day.complete || Boolean(day.recovery) || day.overrides.length > 0
 
@@ -73,7 +75,7 @@ export function Chronology() {
         for (const measurement of loaded.measurements) {
           if (measurement.values.weight !== undefined) item.mass = { value: measurement.values.weight }
         }
-        item.workouts += loaded.workouts.length
+        item.workouts += mainWorkout(loaded)
         item.nutrition += Number(loaded.complete)
         item.other ||= Boolean(loaded.recovery || loaded.overrides.length || loaded.measurements.some(({ values }) =>
           Object.keys(values).some((metric) => metric !== 'weight')))
@@ -83,12 +85,18 @@ export function Chronology() {
     return slots
   }, [fromIndex, toIndex, scale, start, end, slice])
 
-  const recordedDates: string[] = []
-  for (let day = Math.max(start, scaleStart(scale, index)); day <= Math.min(end, scaleStart(scale, index + 1) - 1); day++) {
-    const key = dayString(day)
-    const entry = slice.get(day)
-    if (changeDates.has(key) || (entry && !(entry instanceof Error) && hasEntry(entry))) recordedDates.push(key)
-  }
+  const recordedDates = useMemo(() => {
+    const dates: string[] = []
+    if (scale === 'day') return dates
+    const first = Math.max(start, scaleStart(scale, index))
+    const last = Math.min(end, scaleStart(scale, index + 1) - 1)
+    for (let day = first; day <= last; day++) {
+      const key = dayString(day)
+      const entry = slice.get(day)
+      if (changeDates.has(key) || (entry && !(entry instanceof Error) && hasEntry(entry))) dates.push(key)
+    }
+    return dates
+  }, [start, end, scale, index, slice, changeDates])
 
   const title = fullDate.format(parseDate(dateValue))
   const { selected, week } = useMemo(() => {
@@ -97,7 +105,7 @@ export function Chronology() {
     for (let day = Math.max(date - 6, start); day <= date; day++) {
       const entry = slice.get(day)
       if (!entry || entry instanceof Error) return { selected, week: undefined }
-      week.workouts += entry.workouts.length
+      week.workouts += mainWorkout(entry)
       week.nutrition += Number(entry.complete)
     }
     return { selected, week }
@@ -145,6 +153,7 @@ export function Chronology() {
         </div>
       </div>
       <div className="chronology-legend" aria-hidden="true">
+        <span>Масса, кг</span>
         <span className="chronology-key-workout">Тренировки</span>
         <span className="chronology-key-nutrition">Питание</span>
         <span className="chronology-key-other">Другие записи</span>
@@ -183,7 +192,7 @@ export function Chronology() {
           </div>
         </div>
       </div>
-      {scale !== 'day' && recordedDates.length > 0 && <div className="chronology-dates" role="group" aria-label="Даты с записями">
+      {recordedDates.length > 0 && <div className="chronology-dates" role="group" aria-label="Даты с записями">
         {recordedDates.map((day) => <button key={day} type="button" aria-pressed={day === dateValue}
           onClick={() => go(dayNumber(day))}>{formatDate(day, true)}</button>)}
       </div>}

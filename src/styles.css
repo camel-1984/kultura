@@ -337,6 +337,9 @@ small {
   font-size: var(--mantine-font-size-sm);
   font-weight: 500;
 }
+.workout-rating legend span {
+  color: var(--input-asterisk-color);
+}
 .workout-rating-options {
   display: flex;
   gap: 0.5rem;
@@ -466,7 +469,11 @@ small {
   font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
-.calendar-day:hover {
+.calendar-day:disabled {
+  pointer-events: none;
+  opacity: 0.45;
+}
+.calendar-day:enabled:hover {
   background: var(--selected);
 }
 .calendar-day[aria-pressed='true'] {

@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
-import { assert, first, rows, type Connection } from '../server/data.js'
-import { ACCESSORY_ROUTINE_ID, displaySupplementDose, metrics, stageLabels, supplementCovers, supplementUnitLabels,
+import { assert, first, programContinuesOn, rows, type Connection } from '../server/data.js'
+import { ACCESSORY_ROUTINE_ID, displaySupplementDose, includesDate, metrics, stageLabels, supplementCovers, supplementUnitLabels,
   zonedDate, type Habit, type NutritionStage, type PersonalRecord, type PrivateNote, type Profile, type ProgramDay,
   type ProgramPeriod, type SupplementDose, type Values } from '../shared/model.js'
 import { normalizePlan } from '../shared/programText.js'
@@ -9,7 +9,7 @@ import { markdownCell, markdownNoteDate, markdownSection as section, markdownTab
 type Photo = { date?: string; addedAt: number }
 type PhotoExport = { entries: Photo[]; unavailable: number }
 type PhotoLibraries = { bludo: PhotoExport; pose: PhotoExport }
-type Range = { from: string; to: string }
+type Range = { from: string; to: string; fullHistory: boolean }
 type MarkedNote = { date: string; note: string; noteCreatedAt: string | null; noteMarked: number }
 type Reading = MarkedNote & { values: string }
 type Training = MarkedNote & { programId: string; dayId: string; program: string; day: string; versionId: string | null; rating: number | null }
@@ -42,13 +42,16 @@ export async function exportBounds(cx: Connection, owner: string, photos: PhotoL
       UNION ALL SELECT date FROM nutrition_days WHERE owner=${owner}
       UNION ALL SELECT date FROM private_notes WHERE owner=${owner}
     )`)
-  const photoDates = [...photos.bludo.entries, ...photos.pose.entries].map(({ addedAt, date }) => date ?? zonedDate(profile.zone, new Date(addedAt)))
-  const bounds = [today, ...photoDates, dates.first ?? today, dates.last ?? today].sort()
-  return { from: bounds[0], to: bounds.at(-1)!, zone: profile.zone }
-}
-
-function includesDate(period: { start: string; end: string | null; endExclusive?: boolean }, date: string) {
-  return period.start <= date && (!period.end || date < period.end || (date === period.end && !period.endExclusive))
+  let from = dates.first && dates.first < today ? dates.first : today
+  let to = dates.last && dates.last > today ? dates.last : today
+  for (const library of [photos.bludo, photos.pose]) {
+    for (const photo of library.entries) {
+      const date = photo.date ?? zonedDate(profile.zone, new Date(photo.addedAt))
+      if (date < from) from = date
+      if (date > to) to = date
+    }
+  }
+  return { from, to, zone: profile.zone }
 }
 
 function doseText(dose: SupplementDose | null) {
@@ -57,9 +60,9 @@ function doseText(dose: SupplementDose | null) {
   return displayed.dose === null ? null : `${markdownCell(displayed.dose)} ${supplementUnitLabels[displayed.unit]}`
 }
 
-function planRows(days: ProgramDay[], plan: Record<string, string> | undefined, current: boolean) {
-  return days.filter((day) => current ? !day.hidden : Object.hasOwn(plan ?? {}, day.id))
-    .map((day) => ({ name: day.name, text: normalizePlan(plan?.[day.id] ?? day.plan).trim() }))
+function planRows(days: Pick<ProgramDay, 'id' | 'name'>[], plan: Record<string, string>) {
+  return days.filter(day => Object.hasOwn(plan, day.id))
+    .map(day => ({ name: day.name, text: normalizePlan(plan[day.id]).trim() }))
 }
 
 function planContent(plan: ReturnType<typeof planRows>) {
@@ -70,45 +73,46 @@ function noteContent(notes: PrivateNote[], zone: string) {
   return notes.map((note) => section(markdownNoteDate(note.date, note.createdAt, zone), [markdownText(note.note)], 4))
 }
 
-export async function exportDiary(cx: Connection, owner: string, { from, to }: Range,
+export async function exportDiary(cx: Connection, owner: string, { from, to, fullHistory }: Range,
   notes: PrivateNote[], photos: PhotoLibraries, zone: string) {
   const today = zonedDate(zone)
   const on = to < today ? to : today
-  const within = ({ date }: { date: string }) => date >= from && date <= to
-  const [profile, records, programs, days, periods, versions, workouts, measures, latest, stages, nutrition,
+  const [periods, workouts] = await Promise.all([
+    rows<Period>(cx, sql`SELECT t.*, p.name FROM program_periods t JOIN programs p ON p.owner=t.owner AND p.id=t."programId"
+      WHERE t.owner=${owner} AND t.start<=${to}
+      AND ${programContinuesOn(from)} ORDER BY t.start,t.id`),
+    rows<Training>(cx, sql`SELECT w.date,w."programId",w."dayId",p.name program,d.name day,w."versionId",w.rating,w.note,w."noteCreatedAt",w."noteMarked"
+      FROM workouts w JOIN programs p ON p.owner=w.owner AND p.id=w."programId"
+      JOIN program_days d ON d.owner=w.owner AND d.id=w."dayId"
+      WHERE w.owner=${owner} AND w.date BETWEEN ${from} AND ${to} ORDER BY w.date,w."createdAt",w.id`),
+  ])
+  const programIds = new Set(periods.map(period => period.programId))
+  for (const workout of workouts) programIds.add(workout.programId)
+  programIds.delete(ACCESSORY_ROUTINE_ID)
+  const relevantPrograms = sql`SELECT value FROM json_each(${JSON.stringify([...programIds])})`
+  const [profile, records, programs, days, versions, measures, stages, nutrition,
     recovery, habits, checks, overrides] = await Promise.all([
     first<Profile>(cx, sql`SELECT * FROM profiles WHERE owner=${owner}`),
     rows<PersonalRecord>(cx, sql`SELECT id,name,weight,date,reps FROM personal_records
-      WHERE owner=${owner} AND (date IS NULL OR date BETWEEN ${from} AND ${to}) ORDER BY date,name,id`),
+      WHERE owner=${owner} AND (date BETWEEN ${from} AND ${to} OR (${fullHistory} AND date IS NULL)) ORDER BY date,name,id`),
     rows<{ id: string; name: string }>(cx, sql`SELECT id,name FROM program_templates
-      WHERE hidden=0 AND id<>${ACCESSORY_ROUTINE_ID} ORDER BY name,id`),
-    rows<ProgramDay>(cx, sql`SELECT id,"programId",name,"order",plan,hidden FROM program_template_days ORDER BY "order",id`),
-    rows<Period>(cx, sql`SELECT t.*, p.name FROM program_periods t JOIN programs p ON p.owner=t.owner AND p.id=t."programId"
-      WHERE t.owner=${owner} AND t.start<=${to}
-      AND (t."end" IS NULL OR t."end">${from} OR (t."end"=${from} AND t."endExclusive"=0)) ORDER BY t.start,t.id`),
+      WHERE hidden=0 AND id IN (${relevantPrograms}) ORDER BY name,id`),
+    rows<Pick<ProgramDay, 'id' | 'programId' | 'name'>>(cx, sql`SELECT id,"programId",name FROM program_template_days
+      WHERE "programId" IN (${relevantPrograms}) ORDER BY "order",id`),
     rows<Version>(cx, sql`
       WITH activation AS (
         SELECT "versionId",date,position,row_number() OVER(PARTITION BY "programId","versionId" ORDER BY position DESC) rank
-        FROM program_activations WHERE owner=${owner} AND date<=${on}
+        FROM program_activations WHERE owner=${owner} AND date<=${on} AND "programId" IN (${relevantPrograms})
       )
       SELECT v.id,v."programId",v.number,v.date,a.date "activeOn",v.overview,v.days
       FROM activation a JOIN program_versions v ON v.owner=${owner} AND v.id=a."versionId"
       JOIN program_templates p ON p.id=v."programId"
       WHERE a.rank=1 AND v.hidden=0 AND p.hidden=0 ORDER BY v."programId",a.position DESC`),
-    rows<Training>(cx, sql`SELECT w.date,w."programId",w."dayId",p.name program,d.name day,w."versionId",w.rating,w.note,w."noteCreatedAt",w."noteMarked"
-      FROM workouts w JOIN programs p ON p.owner=w.owner AND p.id=w."programId"
-      JOIN program_days d ON d.owner=w.owner AND d.id=w."dayId"
-      WHERE w.owner=${owner} AND w.date BETWEEN ${from} AND ${to} ORDER BY w.date,w."createdAt",w.id`),
     rows<Reading>(cx, sql`SELECT m.date,m.note,m."noteCreatedAt",m."noteMarked",
       (SELECT json_group_object(v.metric,v.value) FROM measurement_values v WHERE v.owner=m.owner AND v.series=m.id AND v.metric<>'shoulders') "values"
       FROM measurements m WHERE m.owner=${owner} AND m.date BETWEEN ${from} AND ${to}
         AND EXISTS (SELECT 1 FROM measurement_values v WHERE v.owner=m.owner AND v.series=m.id AND v.metric<>'shoulders')
       ORDER BY m.date,m."createdAt",m.id`),
-    rows<{ metric: keyof Values; value: number; date: string }>(cx, sql`SELECT metric,value,date FROM (
-      SELECT v.metric,v.value,m.date,row_number() OVER(PARTITION BY v.metric ORDER BY m.date DESC,m."createdAt" DESC,m.id DESC) rank
-      FROM measurement_values v JOIN measurements m ON m.owner=v.owner AND m.id=v.series
-      WHERE v.owner=${owner} AND m.date<=${on} AND v.metric<>'shoulders'
-      ) latest WHERE rank=1`),
     rows<NutritionStage>(cx, sql`SELECT * FROM nutrition_stages WHERE owner=${owner} AND start<=${to}
       AND ("end" IS NULL OR "end">=${from}) ORDER BY start,id`),
     rows<{ date: string }>(cx, sql`SELECT date FROM nutrition_days WHERE owner=${owner} AND date BETWEEN ${from} AND ${to} ORDER BY date`),
@@ -137,19 +141,20 @@ export async function exportDiary(cx: Connection, owner: string, { from, to }: R
     const programDays = days.filter((d) => d.programId === program.id)
     const visible = versions.filter((v) => v.programId === program.id)
     const current = visible[0]
-    const activePlan = planRows(programDays, current && JSON.parse(current.days), true)
-    const label = current ? `Версия ${current.number} · ${current.activeOn}` : 'Шаблон программы'
+    if (!current) continue
+    const activePlan = planRows(programDays, JSON.parse(current.days))
+    const label = `Версия ${current.number} · ${current.activeOn}`
     const signed = new Map<string, { label: string; notes: Set<string> }>()
     const signature = (plan: ReturnType<typeof planRows>) => JSON.stringify(plan.map(({ name, text }) => [name, text]))
-    signed.set(signature(activePlan), { label, notes: new Set([current?.overview.trim() ?? '']) })
-    if (current) versionNames.set(current.id, label)
+    signed.set(signature(activePlan), { label, notes: new Set([current.overview.trim() ?? '']) })
+    versionNames.set(current.id, label)
     plans.push(section(markdownCell(program.name), [
       label + (program.id === currentPeriod?.programId ? ' · действует на выбранную дату' : ''),
-      ...planContent(activePlan), current?.overview.trim() ? section('Замечания', [markdownText(current.overview)], 4) : '',
+      ...planContent(activePlan), current.overview.trim() ? section('Замечания', [markdownText(current.overview)], 4) : '',
     ], 3))
     for (const version of visible.slice(1)) {
       if (version.activeOn < from && !workoutVersions.has(version.id) && version.date < from) continue
-      const plan = planRows(programDays, JSON.parse(version.days), false)
+      const plan = planRows(programDays, JSON.parse(version.days))
       const name = `Версия ${version.number} · ${version.activeOn}`
       const key = signature(plan)
       const duplicate = signed.get(key)
@@ -190,12 +195,19 @@ export async function exportDiary(cx: Connection, owner: string, { from, to }: R
     ...measures.map((m) => ({ ...m, source: 'Замер' })),
     ...recovery.map((r) => ({ ...r, source: 'Восстановление' })),
   ].filter((n) => n.note.trim()).sort((a, b) => a.date.localeCompare(b.date) || (a.noteCreatedAt ?? '').localeCompare(b.noteCreatedAt ?? ''))
-  const readings = measures.map((m) => ({ ...m, parsed: JSON.parse(m.values) as Values }))
+  const latest = new Map<string, { date: string; value: number }>()
+  const readings = measures.map(({ date, values }) => {
+    const parsed = JSON.parse(values) as Values
+    if (date <= on) {
+      for (const [metric, value] of Object.entries(parsed)) latest.set(metric, { date, value })
+    }
+    return { date, parsed }
+  })
   function photoHistory(title: string, library: PhotoExport) {
     const counts = new Map<string, number>()
     for (const photo of library.entries) {
       const date = photo.date ?? zonedDate(zone, new Date(photo.addedAt))
-      if (within({ date })) counts.set(date, (counts.get(date) ?? 0) + 1)
+      if (date >= from && date <= to) counts.set(date, (counts.get(date) ?? 0) + 1)
     }
     const rows = [...counts].sort(([a], [b]) => a.localeCompare(b))
     const total = rows.reduce((sum, [, count]) => sum + count, 0)
@@ -206,7 +218,7 @@ export async function exportDiary(cx: Connection, owner: string, { from, to }: R
     ])
   }
   const snapshot = Object.entries(metrics).flatMap(([key, name]) => {
-    const reading = latest.find((m) => m.metric === key)
+    const reading = latest.get(key)
     return reading ? [[name, `${markdownCell(reading.value)} ${key === 'weight' ? 'кг' : 'см'} · ${reading.date}`]] : []
   })
   const snapshotRows = [
@@ -223,7 +235,7 @@ export async function exportDiary(cx: Connection, owner: string, { from, to }: R
       ...(profile.sex ? [['Пол', profile.sex === 'male' ? 'Мужской' : 'Женский'] as [string, unknown]] : []),
       ['Начало дневника', profile.diaryStartedOn],
     ])]),
-    section('Current State', snapshotRows.length ? [`По состоянию на ${on}. Последние замеры могут предшествовать выбранному периоду.`,
+    section('Current State', snapshotRows.length ? [`По состоянию на ${on}.`,
       table([['Показатель', (r) => r[0]], ['Значение', (r) => r[1]]], snapshotRows)] : []),
     section('Progress', [
       section('Фактические замеры', [table([['Дата', (m) => m.date],
@@ -262,7 +274,7 @@ export async function exportDiary(cx: Connection, owner: string, { from, to }: R
       section('Короткие заметки', shortNotes.map((n) => section(
         `${markdownNoteDate(n.date, n.noteCreatedAt, zone)} · ${markdownCell(n.source)}${n.noteMarked ? ' · Отмечено' : ''}`,
         [markdownText(n.note)], 4)), 3),
-      section('Записи', noteContent(notes.filter(within).sort((a, b) => a.date.localeCompare(b.date) || (a.createdAt ?? '').localeCompare(b.createdAt ?? '')), zone), 3),
+      section('Записи', noteContent(notes, zone), 3),
     ]),
     section('History', [
       section('Периоды программ', [periodTable(periods.filter((p) => p.id !== currentPeriod?.id))], 3),

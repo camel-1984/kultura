@@ -22,20 +22,32 @@ export function RecoveryGraph({ label, points, unit, daily }: {
     const column = (right - left) / (daily ? Math.max(1, points.length - 1) : points.length)
     const x = (index: number) => left + column * (index + (daily ? 0 : 0.5))
     const { y, ticks } = valueScale(recorded.map((p) => p.value), unit === 'ч.' ? 0.5 : 500, !daily)
+    const last = points.length - 1
+    const interval = width < 440 ? 7 : width < 820 ? 5 : 3
     const dateLabels = points.flatMap((p, index) => {
-      const last = points.length - 1
-      const interval = width < 440 ? 7 : width < 820 ? 5 : 3
       const visible = daily
         ? index === 0 || index === last || (index % interval === 0 && last - index >= 2)
         : width >= 460 || index === last || (index < last - 1 && index % 2 === 0)
       return visible ? [{ ...p, index }] : []
     })
-    const path = daily ? smoothLine(recorded.map((p) => ({ x: x(p.index), y: y(p.value) }))) : ''
-    return { recorded, left, right, top, bottom, height, column, x, y, ticks, dateLabels, path }
+    const projected = recorded.map(p => ({ ...p, x: x(p.index), y: y(p.value) }))
+    const path = daily ? smoothLine(projected) : ''
+    const grid = (
+      <g aria-hidden="true">
+        <ChartGrid left={left} right={right} ticks={ticks} y={y} />
+        {dateLabels.map(p => (
+          <g key={p.key}>
+            {daily && <line className="chart-date-grid" x1={x(p.index)} x2={x(p.index)} y1={top} y2={bottom} />}
+            <text x={x(p.index)} y={bottom + 20} textAnchor="middle">{p.label}</text>
+          </g>
+        ))}
+      </g>
+    )
+    return { recorded: projected, top, bottom, height, column, grid, path }
   }, [points, unit, daily, width])
   if (!plot) return <div className="panel recovery-graph"><h3>{label}</h3><p className="empty">Нет записей</p></div>
 
-  const { recorded, left, right, top, bottom, height, column, x, y, ticks, dateLabels, path } = plot
+  const { recorded, top, bottom, height, column, grid, path } = plot
   const selectedIndex = recorded.findIndex((p) => p.key === chosen)
   const activeIndex = selectedIndex < 0 ? recorded.length - 1 : selectedIndex
   const active = recorded[activeIndex]
@@ -44,7 +56,7 @@ export function RecoveryGraph({ label, points, unit, daily }: {
     if (event.type === 'pointermove' && event.pointerType !== 'mouse' && !event.buttons) return
     const rect = event.currentTarget.getBoundingClientRect()
     const pointer = event.clientX - rect.left
-    const closest = recorded.reduce((a, b) => Math.abs(x(a.index) - pointer) <= Math.abs(x(b.index) - pointer) ? a : b)
+    const closest = recorded.reduce((a, b) => Math.abs(a.x - pointer) <= Math.abs(b.x - pointer) ? a : b)
     setChosen(closest.key)
   }
 
@@ -59,32 +71,24 @@ export function RecoveryGraph({ label, points, unit, daily }: {
             aria-valuemin={daily ? 1 : undefined} aria-valuemax={daily ? recorded.length : undefined}
             aria-valuenow={daily ? activeIndex + 1 : undefined} aria-valuetext={daily ? describe(active) : undefined}
             onPointerDown={daily ? pick : undefined} onPointerMove={daily ? pick : undefined}>
-            <g aria-hidden="true">
-              <ChartGrid left={left} right={right} ticks={ticks} y={y} />
-              {dateLabels.map((p) => (
-                <g key={p.key}>
-                  {daily && <line className="chart-date-grid" x1={x(p.index)} x2={x(p.index)} y1={top} y2={bottom} />}
-                  <text x={x(p.index)} y={bottom + 20} textAnchor="middle">{p.label}</text>
-                </g>
-              ))}
-            </g>
+            {grid}
             {daily ? (
               <g aria-hidden="true">
-                <line className="chart-selection" x1={x(active.index)} x2={x(active.index)} y1={top} y2={bottom} />
+                <line className="chart-selection" x1={active.x} x2={active.x} y1={top} y2={bottom} />
                 <path className="chart-line" d={path} />
                 {recorded.map((p) => (
                   <circle key={p.key} className="chart-point" data-active={p.key === active.key}
-                    cx={x(p.index)} cy={y(p.value)} r={p.key === active.key ? 6 : 3.5} />
+                    cx={p.x} cy={p.y} r={p.key === active.key ? 6 : 3.5} />
                 ))}
               </g>
             ) : recorded.map((p) => {
               const barWidth = Math.min(38, Math.max(2, column - 5))
-              const barHeight = Math.max(2, bottom - y(p.value))
+              const barHeight = Math.max(2, bottom - p.y)
               return (
                 <g key={p.key} className="recovery-bar" role="button"
                   aria-pressed={p.key === active.key} aria-label={describe(p)} onClick={() => setChosen(p.key)}>
-                  <rect className="recovery-bar-target" x={x(p.index) - column / 2} y={top} width={column} height={bottom - top} />
-                  <rect className="recovery-bar-fill" x={x(p.index) - barWidth / 2} y={bottom - barHeight}
+                  <rect className="recovery-bar-target" x={p.x - column / 2} y={top} width={column} height={bottom - top} />
+                  <rect className="recovery-bar-fill" x={p.x - barWidth / 2} y={bottom - barHeight}
                     width={barWidth} height={barHeight} rx={2} />
                 </g>
               )

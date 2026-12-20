@@ -11,9 +11,10 @@ import { Form, Field, DayField, Dialog, str, optional, maybeNum, useIdForEntry }
 import { isDesktop, useDiary, useMutation, useStore } from '../store'
 import { formatDate, isDate } from '../dates'
 import { SHORT_NOTE_MAX_LENGTH, displaySupplementDose, storedSupplementDose, supplementUnitLabels, supplementArchived, supplementCovers, type DisplaySupplementDose, type Habit, type Recovery } from '../domain'
+const doseFormatter = new Intl.NumberFormat('ru-RU', { maximumSignificantDigits: 16 })
 const doseLabel = (habit: Habit) => {
   const { dose, unit } = displaySupplementDose(habit)
-  return dose === null ? habit.name : `${habit.name} · ${dose.toLocaleString('ru-RU', { maximumSignificantDigits: 16 })} ${supplementUnitLabels[unit]}`
+  return dose === null ? habit.name : `${habit.name} · ${doseFormatter.format(dose)} ${supplementUnitLabels[unit]}`
 }
 
 function HabitEditor({ habit, anchor, close }: { habit?: Habit; anchor: HTMLElement; close: () => void }) {
@@ -101,9 +102,9 @@ function Day({ date, ready, onDraft }: { date: string; ready: boolean; onDraft: 
   const [fieldsChanged, setFieldsChanged] = useState(false)
   const [draftMarks, setDraftMarks] = useState<Record<string, boolean>>({})
   const [draftDoses, setDraftDoses] = useState<Record<string, string>>({})
-  const canMark = (habit: Habit) => date <= d.today && supplementCovers(habit, date)
-  const overrides = new Map(d.supplementOverrides.filter((item) => item.date === date)
-    .map((item) => [item.habit, item]))
+  const canMark = (habit: Habit) => supplementCovers(habit, date)
+  const overrides = useMemo(() => new Map(d.supplementOverrides.filter((item) => item.date === date)
+    .map((item) => [item.habit, item])), [d.supplementOverrides, date])
   const supplements = d.habits.filter((habit) => habit.kind === 'supplement' &&
     (canMark(habit) || entry?.checks.includes(habit.id) || overrides.has(habit.id)))
   const initialMark = (habit: Habit) =>
@@ -201,15 +202,16 @@ const recoveryModes = [
 function RecoveryCharts({ entries, date }: { entries: Recovery[]; date: string }) {
   const [daily, setDaily] = useState(true)
   const registered = useDiary().profile?.diaryStartedOn ?? date
+  const monthKey = date.slice(0, 7)
   const { sleep, steps } = useMemo(() => {
-    const [year, month] = date.split('-').map(Number)
+    const [year, month] = monthKey.split('-').map(Number)
     const result = { sleep: [] as RecoveryPoint[], steps: [] as RecoveryPoint[] }
     const metrics = ['sleep', 'steps'] as const
     if (daily) {
       const dayEntries = new Map(entries.map((entry) => [entry.date, entry]))
       const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate()
       for (let day = 1; day <= daysInMonth; day++) {
-        const key = date.slice(0, 8) + String(day).padStart(2, '0')
+        const key = monthKey + '-' + String(day).padStart(2, '0')
         if (key < registered) continue
         const entry = dayEntries.get(key)
         const point = { key, label: String(day), description: formatDate(key, true) }
@@ -239,7 +241,7 @@ function RecoveryCharts({ entries, date }: { entries: Recovery[]; date: string }
       }
     }
     return result
-  }, [daily, date, entries, registered])
+  }, [daily, monthKey, entries, registered])
   return (
     <section className="recovery-charts">
       <div className="page-top">
@@ -265,13 +267,15 @@ export function RecoveryPage() {
     [params, setParams] = useSearchParams()
   const [draftDate, setDraftDate] = useState<string>()
   const raw = params.get('date') ?? ''
-  const hasDate = isDate(raw) && raw >= (d.profile?.diaryStartedOn ?? d.today)
+  const hasDate = isDate(raw) && raw <= d.today && raw >= (d.profile?.diaryStartedOn ?? d.today)
   const date = hasDate ? raw : (isDesktop ? draftDate : undefined) ?? d.today
   const { ready } = useStore()
   const [loadedDate, setLoadedDate] = useState(date)
   if (ready && loadedDate !== date) setLoadedDate(date)
   const dataDate = ready ? date : loadedDate
   const [edit, setEdit] = useState<{ habit?: Habit; anchor: HTMLElement }>()
+  const marked = useMemo(() => new Set([...d.recovery, ...d.supplementOverrides].map(item => item.date)),
+    [d.recovery, d.supplementOverrides])
   const supplements = d.habits.filter((item) => item.kind === 'supplement')
   const current = supplements.filter((item) => !supplementArchived(item, d.today))
   const archived = supplements.filter((item) => supplementArchived(item, d.today))
@@ -287,7 +291,7 @@ export function RecoveryPage() {
           date={date}
           today={d.today}
           min={d.profile?.diaryStartedOn ?? undefined}
-          marked={new Set([...d.recovery, ...d.supplementOverrides].map((r) => r.date))}
+          marked={marked}
           onSelect={(date) => {
             if (date !== dataDate) setDraftDate(undefined)
             setParams(isDesktop && date === d.today ? {} : { date })

@@ -35,7 +35,7 @@ async function seed(dir, extended) {
 }
 async function launch(dir, name, work) {
   const start = performance.now()
-  const app = await _electron.launch({ args: [build, '--user-data-dir=' + dir] })
+  const app = await _electron.launch({ args: [build, '--kultura-test', '--user-data-dir=' + dir] })
   try {
     const page = await app.firstWindow()
     page.on('pageerror', error => errors.push(error.message))

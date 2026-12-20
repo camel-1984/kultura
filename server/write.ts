@@ -1,9 +1,9 @@
 import { sql } from 'drizzle-orm'
 import { randomUUID } from 'node:crypto'
-import { assert, first, put, rows, type Connection } from './data.js'
+import { assert, first, programContinuesOn, put, rows, type Connection } from './data.js'
 import { exerciseNameLimit, hasLongExerciseName, normalizePlan } from '../shared/programText.js'
 import type { Change } from './validation.js'
-import { ACCESSORY_ROUTINE_ID, SHORT_NOTE_MAX_LENGTH, supplementCovers, zonedDate, type Habit, type SupplementDose, type Version } from '../shared/model.js'
+import { ACCESSORY_ROUTINE_ID, SHORT_NOTE_MAX_LENGTH, includesDate, supplementCovers, zonedDate, type Habit, type SupplementDose, type Version } from '../shared/model.js'
 
 const collections = {
   records: 'personal_records',
@@ -15,8 +15,6 @@ const collections = {
 export async function changeDiary(cx: Connection, owner: string, change: Change) {
   const save = (table: string, obj: Record<string, unknown>, keys?: string[]) =>
     put(cx, table, { owner, ...obj }, keys)
-  const programContinuesOn = (date: string) =>
-    sql`("end" IS NULL OR "end">${date} OR ("end"=${date} AND NOT "endExclusive"))`
   async function noteTime(table: string, key: string, value: string, note?: string) {
     if (note === undefined) return undefined
     const previous = await first<{ note: string; noteCreatedAt: string | null }>(cx,
@@ -38,6 +36,20 @@ export async function changeDiary(cx: Connection, owner: string, change: Change)
       SELECT ${owner},"programId",id,name FROM program_template_days WHERE "programId"=${program}
       ON CONFLICT(owner,id) DO UPDATE SET name=excluded.name`)
     return Object.fromEntries(days.map((d) => [d.id, normalizePlan(d.plan)]))
+  }
+  async function currentPlan(program: string) {
+    const last = await first<{ days: Version['days'] | string; overview: string }>(cx,
+      sql`SELECT v.days,v.overview FROM program_activations a
+        JOIN program_versions v ON (v.owner,v."programId",v.id)=(a.owner,a."programId",a."versionId")
+        WHERE a.owner=${owner} AND a."programId"=${program} AND v.hidden=0
+        ORDER BY a.position DESC LIMIT 1`)
+    const previous = typeof last?.days === 'string' ? JSON.parse(last.days) as Version['days'] : last?.days
+    return last && previous ? { days: previous, overview: last.overview } : undefined
+  }
+  async function activeDays(program: string, previous?: Version['days']) {
+    const days = await templateDays(program)
+    for (const id of Object.keys(days)) days[id] = previous?.[id] ?? days[id]
+    return days
   }
   const measure = async (entry: Extract<Change, { kind: 'measurement' }>['entry']) => {
     const { values, ...series } = entry
@@ -129,7 +141,7 @@ export async function changeDiary(cx: Connection, owner: string, change: Change)
   const dayProgram = async (day: string) => {
     const d = await first<{ programId: string }>(
       cx,
-      sql`SELECT "programId" FROM program_template_days WHERE id=${day}`,
+      sql`SELECT "programId" FROM program_template_days WHERE id=${day} AND (hidden=0 OR id=${ACCESSORY_ROUTINE_ID})`,
     )
     assert(d, 400, 'Неизвестный день программы.')
     return d.programId
@@ -139,11 +151,10 @@ export async function changeDiary(cx: Connection, owner: string, change: Change)
   const today = zonedDate(profile?.zone ?? 'UTC')
   const registered = profile?.diaryStartedOn ?? today
   const checkDate = (value: string, field = 'date') =>
-    assert(value >= registered, 400, 'Дата раньше регистрации.', [field])
+    assert(includesDate({ start: registered, end: field === 'date' ? today : null }, value),
+      400, 'Дата вне диапазона дневника.', [field])
   async function saveSupplementMarks(date: string, marks: { id: string; taken: boolean; quantity?: SupplementDose }[]) {
     if (!marks.length) return
-    checkDate(date)
-    assert(date <= today, 400, 'Этот день ещё не наступил.')
     const habits = await rows<Pick<Habit, 'id' | 'start' | 'end' | 'archived'>>(
       cx, sql`SELECT id,CAST(start AS text) start,CAST("end" AS text) "end",archived
         FROM recovery_habits WHERE owner=${owner} AND kind='supplement'`,
@@ -180,35 +191,28 @@ export async function changeDiary(cx: Connection, owner: string, change: Change)
       const { id, name, days } = change
       assert(id !== ACCESSORY_ROUTINE_ID && days.every((day) => day.id !== ACCESSORY_ROUTINE_ID), 400, 'Нельзя изменить Extras.')
       await put(cx, 'program_templates', { id, name, hidden: 0 }, ['id'])
-      const keep = new Set(days.map((day) => day.id))
-      const removed = (await rows<{ id: string }>(cx, sql`SELECT id FROM program_template_days WHERE "programId"=${id}`))
-        .filter((day) => !keep.has(day.id))
-      for (const [index, day] of days.entries()) {
-        const previous = await first<{ programId: string }>(cx,
-          sql`SELECT "programId" FROM program_template_days WHERE id=${day.id}
-            UNION SELECT "programId" FROM program_days WHERE id=${day.id}`)
-        assert(!previous || previous.programId === id, 400, 'День находится в другой программе.', ['days'])
-        if (await first(cx, sql`SELECT id FROM program_template_days WHERE id=${day.id}`))
-          await cx.execute(sql`UPDATE program_template_days SET name=${day.name},"order"=${index+1},hidden=0 WHERE id=${day.id}`)
-        else await put(cx, 'program_template_days', {
-          ...day, programId: id, order: index + 1, plan: '', hidden: 0,
-        }, ['id'])
-        await cx.execute(sql`UPDATE program_days SET name=${day.name} WHERE owner=${owner} AND id=${day.id}`)
-      }
-      await cx.execute(sql`UPDATE programs SET name=${name} WHERE owner=${owner} AND id=${id}`)
-      if (removed.length) {
-        const versions = await rows<{ id: string; days: Version['days'] | string }>(cx,
-          sql`SELECT id,days FROM program_versions WHERE owner=${owner} AND "programId"=${id}`)
-        for (const version of versions) {
-          const plan = typeof version.days === 'string' ? JSON.parse(version.days) as Version['days'] : version.days
-          for (const day of removed) delete plan[day.id]
-          await cx.execute(sql`UPDATE program_versions SET days=${JSON.stringify(plan)} WHERE owner=${owner} AND id=${version.id}`)
-        }
-        for (const day of removed) {
-          await cx.execute(sql`DELETE FROM program_template_days WHERE "programId"=${id} AND id=${day.id}`)
-          await cx.execute(sql`DELETE FROM program_days WHERE owner=${owner} AND id=${day.id}
-            AND NOT EXISTS (SELECT 1 FROM workouts WHERE owner=${owner} AND "dayId"=${day.id})`)
-        }
+      const ids = sql.join(days.map(day => sql`${day.id}`), sql`, `)
+      const conflict = await first(cx, sql`SELECT id FROM program_template_days WHERE "programId"<>${id} AND id IN (${ids})
+        UNION ALL SELECT id FROM program_days WHERE "programId"<>${id} AND id IN (${ids}) LIMIT 1`)
+      assert(!conflict, 400, 'День находится в другой программе.', ['days'])
+      const values = days.map((day, index) => sql`(${day.id},${id},${day.name},${index + 1},'',0)`)
+      await cx.execute(sql`INSERT INTO program_template_days(id,"programId",name,"order",plan,hidden)
+        VALUES ${sql.join(values, sql`, `)}
+        ON CONFLICT(id) DO UPDATE SET name=excluded.name,"order"=excluded."order",hidden=0
+        WHERE program_template_days.name<>excluded.name OR program_template_days."order"<>excluded."order"
+          OR program_template_days.hidden<>0`)
+      await cx.execute(sql`UPDATE program_template_days SET hidden=1
+        WHERE "programId"=${id} AND hidden=0 AND id NOT IN (${ids})`)
+      await cx.execute(sql`UPDATE program_days SET name=t.name FROM program_template_days t
+        WHERE program_days.owner=${owner} AND program_days.id=t.id AND t."programId"=${id}
+          AND t.hidden=0 AND program_days.name<>t.name`)
+      await cx.execute(sql`UPDATE programs SET name=${name} WHERE owner=${owner} AND id=${id} AND name<>${name}`)
+      const last = await currentPlan(id)
+      if (last && (Object.keys(last.days).length !== days.length || days.some(day => !Object.hasOwn(last.days, day.id)))) {
+        await saveVersion({
+          id: randomUUID(), programId: id, date: today, createdAt: new Date().toISOString(),
+          days: await activeDays(id, last.days), notes: last.overview,
+        })
       }
       break
     }
@@ -227,12 +231,10 @@ export async function changeDiary(cx: Connection, owner: string, change: Change)
       break
     case 'record':
       if (change.entry.date) checkDate(change.entry.date)
-      assert(!change.entry.date || change.entry.date <= today, 400, 'Дата в будущем.', ['date'])
       await save('personal_records', change.entry)
       break
     case 'nutrition-day':
       checkDate(change.date)
-      assert(change.date <= today, 400, 'Этот день ещё не наступил.')
       if (change.completed) {
         await cx.execute(sql`INSERT INTO nutrition_days(owner,date) VALUES(${owner},${change.date})
           ON CONFLICT(owner,date) DO NOTHING`)
@@ -242,7 +244,6 @@ export async function changeDiary(cx: Connection, owner: string, change: Change)
       break
     case 'measurement':
       checkDate(change.entry.date)
-      assert(change.entry.date <= today, 400, 'Дата в будущем.', ['date'])
       await measure(change.entry)
       break
     case 'habit': {
@@ -258,9 +259,6 @@ export async function changeDiary(cx: Connection, owner: string, change: Change)
       await save('recovery_habits', { ...entry, end, autoMark: Number(entry.autoMark) })
       break
     }
-    case 'supplement-take':
-      await saveSupplementMarks(change.date, [change])
-      break
     case 'supplement-archive': {
       const archived = await first(cx, sql`UPDATE recovery_habits SET archived=${true}, "end"=${today}
         WHERE owner=${owner} AND id=${change.id} AND kind='supplement' AND NOT archived
@@ -312,14 +310,6 @@ export async function changeDiary(cx: Connection, owner: string, change: Change)
       assert(version, 404, 'Версия не найдена.')
       break
     }
-    case 'version-restore': {
-      const version = await first(cx,
-        sql`SELECT id FROM program_versions
-          WHERE owner=${owner} AND "programId"=${change.programId} AND id=${change.versionId} AND hidden=0`)
-      assert(version, 404, 'Версия не найдена.')
-      await activateVersion(change.programId, change.versionId, today, new Date().toISOString())
-      break
-    }
     case 'plan':
     case 'plan-approve':
     case 'period': {
@@ -331,18 +321,12 @@ export async function changeDiary(cx: Connection, owner: string, change: Change)
         await saveProgramPeriod(change.entry)
         break
       }
-      const base = await templateDays(program)
-      const last = await first<{ days: Version['days'] | string; overview: string }>(cx,
-        sql`SELECT v.days,v.overview FROM program_activations a
-          JOIN program_versions v ON (v.owner,v."programId",v.id)=(a.owner,a."programId",a."versionId")
-          WHERE a.owner=${owner} AND a."programId"=${program} AND v.hidden=0
-          ORDER BY a.position DESC LIMIT 1`)
-      const previous = typeof last?.days === 'string' ? JSON.parse(last.days) as Version['days'] : last?.days
-      const days = { ...base, ...previous }
+      const last = await currentPlan(program)
+      const days = await activeDays(program, last?.days)
       const edits = change.kind === 'plan' ? { [change.key]: change.text } : change.edits ?? {}
       let changed = false
       for (const [day, draft] of Object.entries(edits)) {
-        assert(Object.hasOwn(base, day), 400, 'Неизвестный день.')
+        assert(Object.hasOwn(days, day), 400, 'Неизвестный день.')
         const text = normalizePlan(draft)
         const current = normalizePlan(days[day])
         if (current.trim() === text.trim()) continue
@@ -380,7 +364,6 @@ export async function changeDiary(cx: Connection, owner: string, change: Change)
     case 'workout': {
       const e = change.entry
       checkDate(e.date)
-      assert(e.date <= today, 400, 'Дата в будущем.', ['date'])
       const old = await first<{ versionId: string | null; programId: string }>(cx,
         sql`SELECT "versionId","programId" FROM workouts WHERE owner=${owner} AND id=${e.id} AND "dayId"=${e.dayId} AND date=${e.date}`)
       const programId = old?.programId ?? await dayProgram(e.dayId)

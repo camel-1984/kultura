@@ -53,13 +53,14 @@ export function queryRange(path: string, search: string, today: string, register
   const date = p.get('date') ?? ''
   if (path === '/progress' || isDesktop && /^\/progress\/gallery\/?$/.test(path)) {
     const end = p.get('to') ?? ''
-    const to = isDate(end) && (!registered || end >= registered) ? end : today
+    const to = isDate(end) && end <= today && (!registered || end >= registered) ? end : today
     const requested = p.get('from') ?? ''
     const from = isDate(requested) && (!registered || requested >= registered) ? requested : (registered ?? to)
     return { from: from > to ? to : from, to }
   }
-  const selected = isDate(date) ? date : today
+  const selected = isDate(date) && date <= today && (!registered || date >= registered) ? date : today
   const month = monthRange(selected)
+  if (month.to > today) month.to = today
   if (path === '/recovery') {
     const start = parseDate(month.from)
     start.setMonth(start.getMonth() - 11)
@@ -69,7 +70,7 @@ export function queryRange(path: string, search: string, today: string, register
 }
 function requestQuery(path: string, search: string, today: string, registered?: string | null) {
   const params = new URLSearchParams(queryRange(path, search, today, registered))
-  if (path === '/profile') params.set('chronology', '1')
+  if (/^\/progress(?:\/gallery)?\/?$/.test(path)) params.set('measurementsOnly', '1')
   if (/^\/profile\/notes\/?$/.test(path)) params.set('notes', '1')
   if (path === '/programs') params.set('training', '1')
   if (path === '/nutrition' || isDesktop && /^\/nutrition\/bludo\/?$/.test(path)) params.set('nutrition', '1')
@@ -190,8 +191,8 @@ export function Provider({ children }: { children: ReactNode }) {
             if (!session.state) next = await read<State>('state?' + query)
             if (run !== seq.current) return
           }
-          if (snapshot.current?.revision !== next.revision) trainingStatistics.clear()
           if (snapshot.current?.revision !== next.revision || snapshot.current.today !== next.today) {
+            trainingStatistics.clear()
             chronology.reset(next.revision)
             charts.weight.clear()
             charts.rating.clear()

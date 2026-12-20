@@ -15,7 +15,7 @@ export async function checkAppearance() {
     nativeTheme.themeSource = process.env.KULTURA_APPEARANCE_START
     const firstFrame = {}
     app.on('browser-window-created', (_, window) => {
-      window.once('show', () => {
+      window.once('kultura-ready', () => {
         firstFrame.firstBackground = window.getBackgroundColor()
         firstFrame.firstAppearance = window.webContents.executeJavaScript(
           "({ style: document.documentElement.dataset.kulturaAppearance, scheme: document.documentElement.dataset.mantineColorScheme, paper: getComputedStyle(document.body).backgroundColor })"
@@ -28,7 +28,7 @@ export async function checkAppearance() {
 
   async function launch(scheme) {
     app = await _electron.launch({
-      args: [launcher, '--user-data-dir=' + profile],
+      args: [launcher, '--kultura-test', '--user-data-dir=' + profile],
       env: { ...process.env, KULTURA_APPEARANCE_START: scheme },
     })
     return app.firstWindow()
@@ -89,6 +89,7 @@ export async function checkAppearance() {
     await page.getByRole('button', { name: 'Добавить рекорд' }).click()
     const dialog = page.getByRole('dialog', { name: 'Личный рекорд' })
     const weight = dialog.getByLabel('Масса, кг')
+    await expect(dialog.getByRole('button', { name: 'Закрыть' })).toBeFocused()
     await weight.fill('123,4')
     const rect = await toggle().boundingBox()
     expect(rect).not.toBeNull()
@@ -129,9 +130,7 @@ export async function checkAppearance() {
     await expect(chart.locator('.chart-line')).toBeVisible()
     await chart.scrollIntoViewIfNeeded()
     const graphScroll = await page.evaluate(() => scrollY)
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].hide())
     await setSystemTheme('light')
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].show())
     await appearance(page, 'classic')
     await expect(weightGraph).toHaveAttribute('aria-expanded', 'true')
     await expect(period).toHaveAttribute('aria-pressed', 'true')

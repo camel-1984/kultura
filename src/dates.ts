@@ -1,9 +1,8 @@
-import { zonedDate, type Period } from './domain'
+import { formatTime, zonedDate } from '../shared/calendar'
 
 const dateFormatter = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium' })
 const shortDateFormatter = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' })
 const numberFormatter = new Intl.NumberFormat('ru-RU')
-const timeFormatters = new Map<string, Intl.DateTimeFormat>()
 
 export function weekday(date: Date) {
   return (date.getDay() + 6) % 7
@@ -46,15 +45,6 @@ export function formatDate(value: string, short = false) {
   return (short ? shortDateFormatter : dateFormatter).format(parseDate(value))
 }
 
-function formatTime(date: Date, timeZone: string) {
-  let formatter = timeFormatters.get(timeZone)
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit', timeZone })
-    timeFormatters.set(timeZone, formatter)
-  }
-  return formatter.format(date)
-}
-
 export function formatTimestamp(value: string, timeZone: string) {
   const date = new Date(value)
   return formatDate(zonedDate(timeZone, date)) + ' · ' + formatTime(date, timeZone)
@@ -68,6 +58,4 @@ export function formatNumber(value: number) {
   return numberFormatter.format(value)
 }
 
-export function includesDate(period: Period, date: string) {
-  return period.start <= date && (!period.end || date < period.end || (!period.endExclusive && date === period.end))
-}
+export { includesDate } from './domain'

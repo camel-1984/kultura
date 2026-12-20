@@ -8,6 +8,14 @@ type Motion = { morph: number; lift: number; opacity: number }
 
 const orbitRadius = ({ width, height }: OrbitSize) => Math.min(height * 0.36, width * 0.22)
 
+function orbitMargin(size: OrbitSize) {
+  return Math.max(0, Math.min(size.width / 2, size.height * 0.49) - orbitRadius(size) - 2)
+}
+
+function orbitLift(size: OrbitSize) {
+  return Math.max(0, Math.min(26, orbitMargin(size) - 17))
+}
+
 export function timelineX(width: number, ratio: number) {
   const margin = Math.min(width * 0.12, 96)
   return margin + (width - margin * 2) * ratio
@@ -15,7 +23,7 @@ export function timelineX(width: number, ratio: number) {
 
 function sectorCoordinates(sector: Sector, size: OrbitSize, amount: number, lift: number) {
   const { width, height } = size
-  const radius = orbitRadius(size) + lift * 26
+  const radius = orbitRadius(size) + lift * orbitLift(size)
   const bend = Math.sin(amount * Math.PI)
   const start = sector.start + lift * 0.54 + bend * 0.35
   const span = sector.end - sector.start
@@ -84,6 +92,7 @@ export function TrainingOrbit({ groups, colorForDay, size, markers, selected, re
   useLayoutEffect(() => {
     const { width, height } = size
     const states = motion.current
+    const liftDistance = orbitLift(size)
     const radius = orbitRadius(size)
     const line = 'M' + timelineX(width, 0) + ' ' + height * 0.55 + 'H' + timelineX(width, 1)
     const previous: Motion[] = []
@@ -99,7 +108,7 @@ export function TrainingOrbit({ groups, colorForDay, size, markers, selected, re
         const echo = trails.current[index]
         if (state.morph === 0 && (last?.lift !== state.lift || last?.morph !== 0)) {
           const transform = state.lift
-            ? `translate(${width / 2} ${height * 0.49}) rotate(${state.lift * 0.54 * 180 / Math.PI}) scale(${1 + state.lift * 26 / radius}) translate(${-width / 2} ${-height * 0.49})`
+            ? `translate(${width / 2} ${height * 0.49}) rotate(${state.lift * 0.54 * 180 / Math.PI}) scale(${1 + state.lift * liftDistance / radius}) translate(${-width / 2} ${-height * 0.49})`
             : ''
           path.parentElement?.setAttribute('transform', transform)
         } else if (state.morph !== 0 && (!last || last.morph === 0)) {
@@ -171,6 +180,10 @@ export function TrainingOrbit({ groups, colorForDay, size, markers, selected, re
 
   const cx = size.width / 2, cy = size.height * 0.49
   const radius = orbitRadius(size)
+  const margin = orbitMargin(size)
+  const vertical = Math.min(1, margin / 49)
+  const horizontal = Math.min(1, Math.max(0, cx - radius - 2) / 58)
+  const outer = radius + vertical * 29
 
   return (
     <svg className="training-orbit" viewBox={'0 0 ' + size.width + ' ' + size.height} aria-hidden="true">
@@ -180,9 +193,10 @@ export function TrainingOrbit({ groups, colorForDay, size, markers, selected, re
       </defs>
       <g className="training-orbit-reticle" opacity={selected < 0 ? 1 : 0.33}>
         <circle cx={cx} cy={cy} r={Math.max(1, radius - 25)} />
-        <circle cx={cx} cy={cy} r={radius + 23} strokeDasharray="1 7" />
-        <circle cx={cx} cy={cy} r={radius + 29} />
-        <path d={`M${cx - radius - 38} ${cy}h-20 M${cx + radius + 38} ${cy}h20 M${cx} ${cy - radius - 36}v-13 M${cx} ${cy + radius + 36}v13`} />
+        <circle cx={cx} cy={cy} r={outer - Math.min(6, margin * 0.12)} strokeDasharray="1 7" />
+        <circle cx={cx} cy={cy} r={outer} />
+        <path d={`M${cx - radius - 38 * horizontal} ${cy}h-${20 * horizontal} M${cx + radius + 38 * horizontal} ${cy}h${20 * horizontal}`} />
+        <path d={`M${cx} ${cy - radius - 36 * vertical}v-${13 * vertical} M${cx} ${cy + radius + 36 * vertical}v${13 * vertical}`} />
       </g>
       <g fill="none" pointerEvents="none" strokeLinecap="round">
         {sectors.map((_, index) => <g key={index} ref={(element) => { trails.current[index] = element }}

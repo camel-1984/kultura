@@ -137,22 +137,7 @@ function safeNext(search: string) {
 }
 export function App() {
   return (
-    <BludoTransition onKeyDownCapture={(event) => {
-      const target = event.target
-      if (!(target instanceof Element)) return
-      const path = window.location.pathname
-      if (isDesktop && (bludoPath.test(path) || galleryPath.test(path) || target.closest('.bludo-link, .gallery-link') ||
-          statisticsPath.test(path) ||
-          (path === '/programs' && (event.key === 'Tab' || target.closest('.training-statistics-link'))))) return
-      if (target.matches('.appearance-toggle, .summary-export') && (event.key === 'Enter' || event.key === ' ')) return
-      const password = target instanceof HTMLInputElement && target.name.toLowerCase().includes('password')
-      const confirmation = target instanceof HTMLInputElement && target.name === 'confirmation'
-      if (event.key === 'Tab' || (event.key === 'Enter' && !password && !confirmation && !target.matches('textarea')) ||
-        (event.key === ' ' && target.matches('button, summary, input[type=checkbox], input[type=radio]')) ||
-        (target.matches('select, input[type=number]') && event.key.startsWith('Arrow'))) {
-        event.preventDefault()
-      }
-    }}>
+    <BludoTransition>
       <Provider>
         <Shell />
       </Provider>

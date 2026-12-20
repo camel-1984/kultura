@@ -1,13 +1,12 @@
-import { useRef, type KeyboardEventHandler, type MouseEvent, type ReactNode } from 'react'
+import { useRef, type MouseEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { galleryPath, prepareBludo, prepareGallery } from '../photoDiaryScreen'
 import { isDesktop } from '../store'
 import { KulturaMark } from './BludoControls'
 import './bludo-transition.css'
 
-export function BludoTransition({ children, onKeyDownCapture }: {
+export function BludoTransition({ children }: {
   children: ReactNode
-  onKeyDownCapture: KeyboardEventHandler<HTMLDivElement>
 }) {
   const layer = useRef<HTMLDivElement>(null)
   const emblem = useRef<HTMLDivElement>(null)
@@ -79,7 +78,7 @@ export function BludoTransition({ children, onKeyDownCapture }: {
     }
   }
 
-  return <div onClickCapture={onClick} onKeyDownCapture={onKeyDownCapture}>
+  return <div onClickCapture={onClick}>
     {children}
     {isDesktop && <div ref={layer} className="bludo-transition" hidden aria-hidden="true">
       <div ref={emblem} className="bludo-transition-emblem"><KulturaMark /></div>

@@ -1,3 +1,5 @@
+import { formatTime } from './calendar.js'
+
 export function markdownCell(value: unknown) {
   if (value === null || value === undefined || value === '') return '—'
   const text = typeof value === 'number' ? String(value).replace('.', ',') : String(value)
@@ -25,6 +27,6 @@ export function markdownText(text: string) {
 
 export function markdownNoteDate(date: string, createdAt: string | null, zone: string) {
   if (!createdAt) return date
-  const time = new Intl.DateTimeFormat('ru-RU', { timeZone: zone, hour: '2-digit', minute: '2-digit' }).format(new Date(createdAt))
+  const time = formatTime(new Date(createdAt), zone)
   return `${date} · ${time}`
 }

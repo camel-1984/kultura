@@ -71,7 +71,6 @@ try {
 
   let page = await launch()
   await page.emulateMedia({ reducedMotion: 'no-preference' })
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].focus())
   await page.setViewportSize({ width: 1240, height: 890 })
   const progressRect = await page.getByRole('link', { name: 'Прогресс', exact: true }).boundingBox()
   const recoveryRect = await page.getByRole('link', { name: 'Восстановление', exact: true }).boundingBox()
