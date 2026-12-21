@@ -65,6 +65,19 @@ export function JournalPage() {
   const workouts = useMemo(() => data.workouts.filter(w => w.date >= registered).reverse(), [data.workouts, registered])
   const measures = useMemo(() => data.measurements.filter(m => m.date >= registered).reverse(), [data.measurements, registered])
   const names = useMemo(() => new Map(data.days.map(day => [day.id, day.name])), [data.days])
+  const entries = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const content = entries.current!
+    const layout = content.closest<HTMLElement>('.journal-calendar')!
+    const measure = () => {
+      if (content.querySelector('.entry-toggle[aria-expanded="true"]')) return
+      for (const details of content.querySelectorAll('.weight-disclosure')) {
+        if (details.getBoundingClientRect().height) return
+      }
+      layout.style.setProperty('--closed-entries-height', content.getBoundingClientRect().height + 'px')
+    }
+    return observeSize(measure, content)
+  }, [])
   const currentWorkout = workouts.find((w) => w.date <= date && w.dayId !== ACCESSORY_ROUTINE_ID)
   const currentWeight = measures.find((m) => m.date <= date && m.values.weight !== undefined)
   const dayWorkouts = workouts.filter((w) => w.date === date)
@@ -119,51 +132,53 @@ export function JournalPage() {
           onSelect={(date) => setParams(isDesktop && date === data.today ? {} : { date })}
         />
         <section className="panel" inert={!ready} aria-busy={!ready}>
-          <h2>Записи за {formatDate(date, true)}</h2>
-          <div className="actions">
-            <Button variant="default" disabled={workoutSlotsFilled}
-              onClick={(e) => setEditor({ kind: 'workout', date, anchor: e.currentTarget })}>Отметить тренировку</Button>
-            <Button variant="default"
-              disabled={dayMeasures.some((m) => m.values.weight !== undefined) && dayMeasures.some((m) => m.values.weight === undefined)}
-              onClick={(e) => setEditor({ kind: 'measurement', date, anchor: e.currentTarget })}>
-              Добавить замер
-            </Button>
-          </div>
-          {!dayWorkouts.length && !dayMeasures.length && (
-            <p className="empty">В эту дату записей нет.</p>
-          )}
-          <ul className="rows">
-            {dayMeasures.map((m) => (
-              <li className="entry-row" key={m.id}>
-                <div>
-                  {m.values.weight !== undefined ? (
-                    m.note
-                      ? <EntryDisclosure label={formatValues(m)}><p className="entry-note">{m.note}</p></EntryDisclosure>
-                      : <strong>{formatValues(m)}</strong>
-                  ) : (
-                    <EntryDisclosure label={'Обхваты · ' + Object.keys(m.values).length}>
-                      <p>{formatValues(m)}</p>
-                      {m.note && <p className="entry-note">{m.note}</p>}
-                    </EntryDisclosure>
-                  )}
-                </div>
-                <EditButton onClick={(e) => setEditor({ kind: 'measurement', entry: m, date, anchor: e.currentTarget })} />
-              </li>
-            ))}
-            {dayWorkouts.map((w) => {
-              const rating = w.rating === null ? '' : ' · ' + w.rating + '/4'
-              return (
-                <li className="entry-row" key={w.id}>
+          <div className="journal-entries" ref={entries}>
+            <h2>Записи за {formatDate(date, true)}</h2>
+            <div className="actions">
+              <Button variant="default" disabled={workoutSlotsFilled}
+                onClick={(e) => setEditor({ kind: 'workout', date, anchor: e.currentTarget })}>Отметить тренировку</Button>
+              <Button variant="default"
+                disabled={dayMeasures.some((m) => m.values.weight !== undefined) && dayMeasures.some((m) => m.values.weight === undefined)}
+                onClick={(e) => setEditor({ kind: 'measurement', date, anchor: e.currentTarget })}>
+                Добавить замер
+              </Button>
+            </div>
+            {!dayWorkouts.length && !dayMeasures.length && (
+              <p className="empty">В эту дату записей нет.</p>
+            )}
+            <ul className="rows">
+              {dayMeasures.map((m) => (
+                <li className="entry-row" key={m.id}>
                   <div>
-                    {w.note
-                      ? <EntryDisclosure label={(names.get(w.dayId) ?? '') + rating}><p className="entry-note">{w.note}</p></EntryDisclosure>
-                      : <><strong>{names.get(w.dayId)}</strong>{rating}</>}
+                    {m.values.weight !== undefined ? (
+                      m.note
+                        ? <EntryDisclosure label={formatValues(m)}><p className="entry-note">{m.note}</p></EntryDisclosure>
+                        : <strong>{formatValues(m)}</strong>
+                    ) : (
+                      <EntryDisclosure label={'Обхваты · ' + Object.keys(m.values).length}>
+                        <p>{formatValues(m)}</p>
+                        {m.note && <p className="entry-note">{m.note}</p>}
+                      </EntryDisclosure>
+                    )}
                   </div>
-                  <EditButton onClick={(e) => setEditor({ kind: 'workout', entry: w, date, anchor: e.currentTarget })} />
+                  <EditButton onClick={(e) => setEditor({ kind: 'measurement', entry: m, date, anchor: e.currentTarget })} />
                 </li>
-              )
-            })}
-          </ul>
+              ))}
+              {dayWorkouts.map((w) => {
+                const rating = w.rating === null ? '' : ' · ' + w.rating + '/4'
+                return (
+                  <li className="entry-row" key={w.id}>
+                    <div>
+                      {w.note
+                        ? <EntryDisclosure label={(names.get(w.dayId) ?? '') + rating}><p className="entry-note">{w.note}</p></EntryDisclosure>
+                        : <><strong>{names.get(w.dayId)}</strong>{rating}</>}
+                    </div>
+                    <EditButton onClick={(e) => setEditor({ kind: 'workout', entry: w, date, anchor: e.currentTarget })} />
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
         </section>
       </div>
       <section className="month-history" aria-labelledby="month-history-title">

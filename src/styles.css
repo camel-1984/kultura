@@ -502,6 +502,12 @@ small {
     margin-block: 0;
     padding-block: 1rem;
   }
+  .journal-calendar > section:first-child {
+    min-block-size: calc(var(--closed-entries-height, 0px) + 2rem + 2px);
+  }
+  .journal-calendar > .panel {
+    align-self: stretch;
+  }
   .journal-calendar .calendar-toolbar {
     display: flex;
     flex-wrap: wrap;
@@ -1149,6 +1155,9 @@ small {
 .mantine-InputWrapper-error {
   color: var(--red);
 }
+.journal-entries {
+  display: flow-root;
+}
 .rows li.entry-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -1158,7 +1167,7 @@ small {
   border: 0;
   padding: 0;
   background: transparent;
-  color: inherit;
+  color: var(--blue);
   cursor: pointer;
   font: inherit;
   font-weight: 600;
