@@ -244,7 +244,13 @@ export async function changeDiary(cx: Connection, owner: string, change: Change)
       break
     case 'measurement':
       checkDate(change.entry.date)
+      if (change.second) {
+        assert(change.second.date === change.entry.date && change.second.id !== change.entry.id &&
+          (change.second.values.weight === undefined) !== (change.entry.values.weight === undefined),
+          400, 'Нужны масса и обхваты за один день.')
+      }
       await measure(change.entry)
+      if (change.second) await measure(change.second)
       break
     case 'habit': {
       const entry = change.entry

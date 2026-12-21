@@ -1,9 +1,9 @@
 import { Picker } from './Picker'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Textarea } from '@mantine/core'
 import type { Measurement, Metric, Workout, Values } from '../domain'
 import { ACCESSORY_ROUTINE_ID, metrics, SHORT_NOTE_MAX_LENGTH } from '../domain'
-import { useDiary, useMutation } from '../store'
+import { api, useDiary, useMutation } from '../store'
 import { Dialog, Form, Field, DayField, str, num, InvalidFields, useIdForEntry } from './Forms'
 import { includesDate, isDate } from '../dates'
 
@@ -25,6 +25,7 @@ export function EntryEditor({
   const data = useDiary()
   const mutate = useMutation()
   const id = useIdForEntry(entry?.id)
+  const secondId = useIdForEntry()
   const weight = kind === 'measurement'
   const measure = entry && 'values' in entry ? entry : undefined
   const workout = entry && 'dayId' in entry ? entry : undefined
@@ -36,7 +37,26 @@ export function EntryEditor({
       ? 'girth' : 'weight',
   )
   const [selected, setSelected] = useState(entry?.date ?? date)
-  const sameDate = data.measurements.filter((m) => m.date === selected && m.id !== id)
+  const outsideMonth = weight && !entry && isDate(selected) && selected <= data.today &&
+    selected >= (data.profile?.diaryStartedOn ?? '') && selected.slice(0, 7) !== date.slice(0, 7)
+  const [lookup, setLookup] = useState<{ date: string; measurements: Measurement[] }>()
+  useEffect(() => {
+    if (!outsideMonth) return
+    const controller = new AbortController()
+    void api<{ measurements: Measurement[] }>('state?from=' + selected + '&to=' + selected, undefined, controller.signal)
+      .then(({ measurements }) => {
+        if (!controller.signal.aborted) setLookup({ date: selected, measurements })
+      }).catch(() => {})
+    return () => controller.abort()
+  }, [outsideMonth, selected])
+  const readings = outsideMonth ? (lookup?.date === selected ? lookup.measurements : []) : data.measurements
+  const previous: Values = {}
+  if (weight && !entry) {
+    for (const measurement of readings) {
+      if (measurement.date < selected) Object.assign(previous, measurement.values)
+    }
+  }
+  const sameDate = readings.filter((m) => m.date === selected && m.id !== id)
   const unavailable = {
     weight: sameDate.some((m) => m.values.weight !== undefined),
     girth: sameDate.some((m) => m.values.weight === undefined),
@@ -79,8 +99,15 @@ export function EntryEditor({
             const values: Values = {}
             for (const metric of Object.keys(metrics) as Metric[])
               if (str(f, metric)) values[metric] = num(f, metric)
-            if (!Object.keys(values).length) throw new InvalidFields(Object.keys(metrics).filter((metric) => metric !== 'weight'))
-            await mutate({ kind: 'measurement', entry: { id, date, values, note: str(f, 'note') } })
+            const { weight: mass, ...girth } = values
+            const hasGirth = Object.keys(girth).length > 0
+            if (mass === undefined && !hasGirth) {
+              throw new InvalidFields(mode === 'weight' ? ['weight'] : Object.keys(metrics).filter((metric) => metric !== 'weight'))
+            }
+            const both = mass !== undefined && hasGirth
+            const primary = both ? (mode === 'weight' ? { weight: mass } : girth) : values
+            const second = both ? { id: secondId, date, values: mode === 'weight' ? girth : { weight: mass }, note: '' } : undefined
+            await mutate({ kind: 'measurement', entry: { id, date, values: primary, note: str(f, 'note') }, second })
           } else if (selectedDay) {
             await mutate({
               kind: 'workout',
@@ -107,22 +134,26 @@ export function EntryEditor({
                 ))}
               </div>
             )}
-            <div className="fields pair">
-              {(Object.keys(metrics) as Metric[])
-                .filter((k) => (mode === 'weight' ? k === 'weight' : k !== 'weight'))
-                .map((k) => {
-                  return (
-                    <Field
-                      key={k}
-                      name={k}
-                      label={metrics[k] + (k === 'weight' ? ', кг' : ', см')}
-                      value={measure?.values[k]}
-                      required={k === 'weight'}
-                      max={k === 'weight' ? 1000 : 500}
-                    />
-                  )
-                })}
-            </div>
+            {(['weight', 'girth'] as const).map((tab) => (
+              (!entry || mode === tab) && (
+                <div key={tab} className="fields pair" style={mode === tab ? undefined : { display: 'none' }}
+                  onInvalid={() => setMode(tab)}>
+                  {(Object.keys(metrics) as Metric[])
+                    .filter((k) => (tab === 'weight') === (k === 'weight'))
+                    .map((k) => (
+                      <Field
+                        key={k}
+                        name={k}
+                        label={metrics[k] + (k === 'weight' ? ', кг' : ', см')}
+                        value={measure?.values[k]}
+                        placeholder={previous[k]?.toString().replace('.', ',')}
+                        required={Boolean(entry) && k === 'weight'}
+                        max={k === 'weight' ? 1000 : 500}
+                      />
+                    ))}
+                </div>
+              )
+            ))}
           </>
         ) : (
           <>

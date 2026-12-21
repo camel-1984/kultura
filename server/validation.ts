@@ -100,7 +100,7 @@ const changes = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('nutrition-day'), date, completed: z.boolean() }),
   z.object({ kind: z.literal('period'), entry: period, edits: programEdits.optional() }),
   z.object({ kind: z.literal('workout'), entry: workout }),
-  z.object({ kind: z.literal('measurement'), entry: measure }),
+  z.object({ kind: z.literal('measurement'), entry: measure, second: measure.optional() }),
   z.object({ kind: z.literal('habit'), entry: habit }),
   z.object({ kind: z.literal('recovery'), entry: recovery }),
   z.object({ kind: z.literal('supplement-archive'), id }),

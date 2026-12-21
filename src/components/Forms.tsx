@@ -119,11 +119,12 @@ export function Form({
   )
 }
 export function Field({
-  name, label, value, min = 0.1, max = 1000, step = 0.1, required = false, disabled, text, onTextChange, ariaLabel,
+  name, label, value, min = 0.1, max = 1000, step = 0.1, required = false, disabled, text, onTextChange, ariaLabel, placeholder,
 }: {
   name: string
   label?: string
   ariaLabel?: string
+  placeholder?: string
   value?: number | null
   min?: number
   max?: number
@@ -148,6 +149,7 @@ export function Field({
       inputMode={integer ? 'numeric' : 'decimal'}
       {...{ name, label, required, disabled }}
       aria-label={ariaLabel}
+      placeholder={placeholder}
       maxLength={16}
       {...(text === undefined ? { defaultValue: value?.toString().replace('.', ',') ?? '' } : { value: text })}
       ref={(input) => { if (input) validate(input) }}
