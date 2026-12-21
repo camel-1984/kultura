@@ -498,9 +498,6 @@ small {
   box-shadow: 0 0 0 1px var(--card);
 }
 @media (width > 48rem) {
-  .journal-calendar:not(:has(.entry-toggle[aria-expanded='true'])) > :first-child {
-    align-self: stretch;
-  }
   .journal-calendar > section {
     margin-block: 0;
     padding-block: 1rem;
@@ -1161,7 +1158,7 @@ small {
   border: 0;
   padding: 0;
   background: transparent;
-  color: var(--blue);
+  color: inherit;
   cursor: pointer;
   font: inherit;
   font-weight: 600;

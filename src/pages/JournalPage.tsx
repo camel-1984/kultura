@@ -67,8 +67,10 @@ export function JournalPage() {
   const names = useMemo(() => new Map(data.days.map(day => [day.id, day.name])), [data.days])
   const currentWorkout = workouts.find((w) => w.date <= date && w.dayId !== ACCESSORY_ROUTINE_ID)
   const currentWeight = measures.find((m) => m.date <= date && m.values.weight !== undefined)
-  const dayWorkouts = workouts.filter((w) => w.date === date),
+  const dayWorkouts = workouts.filter((w) => w.date === date)
+    .sort((a, b) => Number(a.dayId === ACCESSORY_ROUTINE_ID) - Number(b.dayId === ACCESSORY_ROUTINE_ID)),
     dayMeasures = measures.filter((m) => m.date === date)
+      .sort((a, b) => Number(a.values.weight === undefined) - Number(b.values.weight === undefined))
   const hasAccessoryOption = names.has(ACCESSORY_ROUTINE_ID)
   const workoutSlotsFilled = dayWorkouts.some((w) => w.dayId !== ACCESSORY_ROUTINE_ID) &&
     (!hasAccessoryOption || dayWorkouts.some((w) => w.dayId === ACCESSORY_ROUTINE_ID))
@@ -131,19 +133,6 @@ export function JournalPage() {
             <p className="empty">В эту дату записей нет.</p>
           )}
           <ul className="rows">
-            {dayWorkouts.map((w) => {
-              const rating = w.rating === null ? '' : ' · ' + w.rating + '/4'
-              return (
-                <li className="entry-row" key={w.id}>
-                  <div>
-                    {w.note
-                      ? <EntryDisclosure label={(names.get(w.dayId) ?? '') + rating}><p className="entry-note">{w.note}</p></EntryDisclosure>
-                      : <><strong>{names.get(w.dayId)}</strong>{rating}</>}
-                  </div>
-                  <EditButton onClick={(e) => setEditor({ kind: 'workout', entry: w, date, anchor: e.currentTarget })} />
-                </li>
-              )
-            })}
             {dayMeasures.map((m) => (
               <li className="entry-row" key={m.id}>
                 <div>
@@ -161,6 +150,19 @@ export function JournalPage() {
                 <EditButton onClick={(e) => setEditor({ kind: 'measurement', entry: m, date, anchor: e.currentTarget })} />
               </li>
             ))}
+            {dayWorkouts.map((w) => {
+              const rating = w.rating === null ? '' : ' · ' + w.rating + '/4'
+              return (
+                <li className="entry-row" key={w.id}>
+                  <div>
+                    {w.note
+                      ? <EntryDisclosure label={(names.get(w.dayId) ?? '') + rating}><p className="entry-note">{w.note}</p></EntryDisclosure>
+                      : <><strong>{names.get(w.dayId)}</strong>{rating}</>}
+                  </div>
+                  <EditButton onClick={(e) => setEditor({ kind: 'workout', entry: w, date, anchor: e.currentTarget })} />
+                </li>
+              )
+            })}
           </ul>
         </section>
       </div>
