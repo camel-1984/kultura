@@ -505,7 +505,7 @@ small {
   .journal-calendar > section:first-child {
     min-block-size: calc(var(--closed-entries-height, 0px) + 2rem + 2px);
   }
-  .journal-calendar > .panel {
+  .journal-calendar > .panel:has(.entry-row:nth-child(4)) {
     align-self: stretch;
   }
   .journal-calendar .calendar-toolbar {
