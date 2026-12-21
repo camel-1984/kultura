@@ -226,7 +226,14 @@ function JournalOverview({ date, workout: currentWorkout, weight: currentWeight,
   const data = useDiary()
   const name = data.days.find((d) => d.id === currentWorkout?.dayId)?.name ?? ''
   const [exportAnchor, setExportAnchor] = useState<HTMLElement>()
-  const [histories, setHistories] = useState<Partial<Record<'weight' | 'rating', boolean>>>({})
+  type ChartKind = 'weight' | 'rating'
+  const [histories, setHistories] = useState<Partial<Record<ChartKind, boolean>>>({})
+  const [firstChart, setFirstChart] = useState<ChartKind>('weight')
+  const chartOrder: ChartKind[] = firstChart === 'weight' ? ['weight', 'rating'] : ['rating', 'weight']
+  function toggleChart(kind: ChartKind) {
+    if (!histories[kind]) setFirstChart(kind)
+    setHistories(current => ({ ...current, [kind]: !current[kind] }))
+  }
   useImperativeHandle(collapseCharts, () => () => {
     setHistories(({ weight, rating }) => ({
       weight: weight === undefined ? undefined : false,
@@ -280,7 +287,7 @@ function JournalOverview({ date, workout: currentWorkout, weight: currentWeight,
                 className="weight-toggle"
                 aria-expanded={histories[kind] === true}
                 aria-controls={kind + '-history'}
-                onClick={() => setHistories((current) => ({ ...current, [kind]: !current[kind] }))}
+                onClick={() => toggleChart(kind)}
               >
                 {label}<span className="sr-only"> · {chartLabel}</span>
                 <span className="weight-chevron" aria-hidden="true" />
@@ -290,7 +297,7 @@ function JournalOverview({ date, workout: currentWorkout, weight: currentWeight,
           </div>
         ))}
       </dl>
-      {(['weight', 'rating'] as const).map((kind) => (
+      {chartOrder.map((kind) => (
         <div
           key={kind}
           id={kind + '-history'}
