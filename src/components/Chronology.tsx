@@ -123,7 +123,7 @@ export function Chronology() {
             aria-controls={railId} onClick={() => setScale(mode)}>{scales[mode]}</button>)}
         </div>
       </div>
-      <div className="chronology-instrument">
+      <div className="chronology-instrument" style={{ '--chronology-anchor': anchor + 'px' } as CSSProperties}>
         <div className="chronology-needle" aria-hidden="true" />
         <div
           className="chronology-rail"
@@ -153,7 +153,6 @@ export function Chronology() {
         </div>
       </div>
       <div className="chronology-legend" aria-hidden="true">
-        <span>Масса, кг</span>
         <span className="chronology-key-workout">Тренировки</span>
         <span className="chronology-key-nutrition">Питание</span>
         <span className="chronology-key-other">Другие записи</span>

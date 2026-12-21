@@ -76,7 +76,7 @@
 .chronology-needle {
   position: absolute;
   z-index: 1;
-  inset: 24px auto 9px calc(100% * 2 / 3);
+  inset: 24px auto 9px var(--chronology-anchor);
   width: 1px;
   transform: translateX(-50%);
   pointer-events: none;
@@ -84,11 +84,13 @@
     transparent 143px, var(--red) 148px, transparent);
 }
 
-.chronology-needle::after {
+.chronology-instrument::before {
   content: '';
   position: absolute;
-  top: 82px;
-  left: 50%;
+  z-index: 2;
+  pointer-events: none;
+  top: 106px;
+  left: var(--chronology-anchor);
   width: 3px;
   height: 15px;
   transform: translateX(-50%);

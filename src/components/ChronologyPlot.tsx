@@ -96,7 +96,7 @@ export const ChronologyPlot = memo(function ChronologyPlot({ slots, step, offset
           <stop offset="1" stopColor="var(--chart-primary)" stopOpacity="0" />
         </linearGradient>
       </defs>
-      <path className="chronology-guides" d={slots.map(({ index }) =>
+      <path className="chronology-guides" d={slots.map(({ index }) => index === selected ? '' :
         `M ${x(index)} 26 V 117 M ${x(index)} 170 V 205`).join(' ')} />
       {samples.length > 1 && <>
         <path d={`${line} L ${samples.at(-1)!.x} 104 H ${samples[0].x} Z`} fill={`url(#${gradient})`} />
