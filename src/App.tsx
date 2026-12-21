@@ -27,6 +27,7 @@ const links = [
 function Shell() {
   const { ready, data, error, refresh, preparePage, canRegister } = useStore()
   const { pathname, search } = useLocation()
+  const collapseCharts = useRef<() => void>(null)
   function prepareTraining() {
     preparePage('/programs')
     preloadTrainingScreens()
@@ -61,7 +62,7 @@ function Shell() {
     <>
       {!photoMode && <header className="app-header">
         <div className="container header">
-          <Link className="brand" to="/">
+          <Link className="brand" to="/" onClick={() => collapseCharts.current?.()}>
             Культура<span aria-hidden="true">.</span>
           </Link>
           {privateUI && (
@@ -113,7 +114,7 @@ function Shell() {
         ) : (
           <Suspense fallback={loading}>
             <Routes>
-              <Route index element={<JournalPage />} />
+              <Route index element={<JournalPage collapseCharts={collapseCharts} />} />
               <Route path="nutrition" element={<NutritionPage />} />
               {isDesktop && <Route path="nutrition/bludo" element={<BludoPage />} />}
               <Route path="programs" element={<ProgramsPage />} />

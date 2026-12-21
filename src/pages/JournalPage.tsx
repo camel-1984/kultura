@@ -1,5 +1,5 @@
 import { EditButton } from '../components/EditButton'
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type Ref, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { progressScreen } from '../trainingScreens'
 import { Button } from '@mantine/core'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -48,7 +48,7 @@ function workoutInitials(name: string) {
     .map((part) => [...part][0].toLocaleUpperCase()).join(' ')
 }
 type Editor = { kind: 'workout' | 'measurement'; entry?: Workout | Measurement; date: string; anchor: HTMLElement }
-export function JournalPage() {
+export function JournalPage({ collapseCharts }: { collapseCharts: Ref<() => void> }) {
   const data = useDiary()
   const [params, setParams] = useSearchParams()
   const requested = params.get('date') ?? ''
@@ -122,7 +122,7 @@ export function JournalPage() {
           </Button>
         </div>
       </div>
-      <JournalOverview date={date} workout={currentWorkout} weight={currentWeight} />
+      <JournalOverview collapseCharts={collapseCharts} date={date} workout={currentWorkout} weight={currentWeight} />
       <div className="columns calendar-layout journal-calendar">
         <Calendar
           today={data.today}
@@ -217,7 +217,8 @@ export function JournalPage() {
   )
 }
 
-function JournalOverview({ date, workout: currentWorkout, weight: currentWeight }: {
+function JournalOverview({ date, workout: currentWorkout, weight: currentWeight, collapseCharts }: {
+  collapseCharts: Ref<() => void>
   date: string
   workout?: Workout
   weight?: Measurement
@@ -226,6 +227,12 @@ function JournalOverview({ date, workout: currentWorkout, weight: currentWeight 
   const name = data.days.find((d) => d.id === currentWorkout?.dayId)?.name ?? ''
   const [exportAnchor, setExportAnchor] = useState<HTMLElement>()
   const [histories, setHistories] = useState<Partial<Record<'weight' | 'rating', boolean>>>({})
+  useImperativeHandle(collapseCharts, () => () => {
+    setHistories(({ weight, rating }) => ({
+      weight: weight === undefined ? undefined : false,
+      rating: rating === undefined ? undefined : false,
+    }))
+  }, [])
   const stage = data.stages.find((s) => includesDate(s, date))
   const program = data.periods.find((p) => includesDate(p, date))
   const summary = [
