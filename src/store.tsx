@@ -131,7 +131,7 @@ function createDiaryCharts() {
   }
 }
 
-type PreparedPath = '/programs' | `/programs/${string}` | '/recovery'
+type PreparedPath = '/nutrition' | '/programs' | `/programs/${string}` | '/recovery'
 type Store = {
   charts: ReturnType<typeof createDiaryCharts>
   chronology: ReturnType<typeof createChronologyCache>

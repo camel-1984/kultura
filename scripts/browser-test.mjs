@@ -1412,11 +1412,17 @@ await withBrowser(async ({ origin, setup, page: p, browser, restart, captureDown
     await expect(nutritionDates.locator('.skeleton-block')).toHaveCount(7)
     await expect(nutritionDates.locator('.skeleton-block').first()).toHaveCSS('background-color', skeletonColor)
     const weekBounds = await nutritionDates.first().boundingBox()
+    await nutrition.evaluate(panel => {
+      panel.addEventListener('transitionrun', event => {
+        if (event.target.matches('.nutrition-mark')) panel.dataset.markTransition = event.propertyName
+      }, { once: true })
+    })
     await resumeLoad()
     await expect(nutritionToday).toBeEnabled()
     await expect(nutritionDates.locator('.skeleton-block')).toHaveCount(0)
     expect(await nutritionDates.first().boundingBox()).toEqual(weekBounds)
     await expect(nutrition.locator('.nutrition-days')).toHaveCSS('animation-name', 'none')
+    expect(await nutrition.getAttribute('data-mark-transition')).toBeNull()
     await expect(nutritionToday.locator('.nutrition-mark')).toBeEmpty()
     await expect(nutritionToday.locator('.nutrition-short-date')).toHaveText(/^\d{2}\.\d{2}$/)
     await expect(nutrition.locator('.nutrition-short-date')).toHaveCount(7)

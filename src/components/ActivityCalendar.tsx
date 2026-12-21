@@ -105,7 +105,7 @@ const ActivityDays = memo(function ActivityDays({ period, switched, ready, loadi
         onPointerEnter={() => onRead(date)}
         onClick={() => void mark(date)}>
         {!grouped && !quarter && <span className="nutrition-weekday" aria-hidden="true">{weekdayLabels[weekday(parsed)]}</span>}
-        <span className={loading ? 'nutrition-mark skeleton-block' : 'nutrition-mark'} aria-hidden="true">{detailed && !dateBelow ? shortDate.format(parsed) : ''}</span>
+        <span key={ready ? 'mark' : 'placeholder'} className={loading ? 'nutrition-mark skeleton-block' : 'nutrition-mark'} aria-hidden="true">{detailed && !dateBelow ? shortDate.format(parsed) : ''}</span>
         {dateBelow && <time className="nutrition-short-date" dateTime={date} aria-hidden="true">{shortDate.format(parsed)}</time>}
       </button>
     )

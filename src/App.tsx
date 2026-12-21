@@ -28,10 +28,16 @@ function Shell() {
   const { ready, data, error, refresh, preparePage, canRegister } = useStore()
   const { pathname, search } = useLocation()
   const collapseCharts = useRef<() => void>(null)
+  function prepareNutrition() {
+    preparePage('/nutrition')
+  }
   function prepareTraining() {
     preparePage('/programs')
     preloadTrainingScreens()
   }
+  const prepareLink: Record<string, (() => void) | undefined> = isDesktop
+    ? { '/programs': prepareTraining, '/nutrition': prepareNutrition }
+    : {}
   const statistics = isDesktop && statisticsPath.test(pathname)
   const bludo = isDesktop && bludoPath.test(pathname)
   const gallery = isDesktop && galleryPath.test(pathname)
@@ -73,8 +79,8 @@ function Shell() {
                     <NavLink
                       to={to}
                       data-label={label}
-                      onPointerEnter={isDesktop && to === '/programs' ? prepareTraining : undefined}
-                      onFocus={isDesktop && to === '/programs' ? prepareTraining : undefined}
+                      onPointerEnter={prepareLink[to]}
+                      onFocus={prepareLink[to]}
                       end={to === '/'}
                       className={
                         to === '/' && ['/progress', '/recovery'].includes(pathname) ? 'sub-active' : undefined
