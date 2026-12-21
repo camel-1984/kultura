@@ -22,8 +22,11 @@ export function NotesPage() {
           {notes.map(({ id, date, note, createdAt, marked }) => {
             const pressed = pendingMark?.id === id ? pendingMark.marked : marked
             return (
-              <li key={id}>
-                <button type="button" className="panel note-card" aria-pressed={pressed} data-marked={pressed || undefined}
+              <li key={id} className="panel note-card" data-marked={pressed || undefined}>
+                <Link className="note-date" to={(id.startsWith('recovery:') ? '/recovery' : '/') + '?date=' + date}>
+                  <time dateTime={date}>{formatNoteDate(date, createdAt, zone)}</time>
+                </Link>
+                <button type="button" className="note-card-text" aria-pressed={pressed}
                   disabled={Boolean(pendingMark)}
                   onClick={async () => {
                     setMarkError(false)
@@ -36,8 +39,7 @@ export function NotesPage() {
                       setPendingMark(undefined)
                     }
                   }}>
-                  <time dateTime={date}>{formatNoteDate(date, createdAt, zone)}</time>
-                  <span className="note-card-text">{note}</span>
+                  {note}
                 </button>
               </li>
             )

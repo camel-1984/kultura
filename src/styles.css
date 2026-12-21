@@ -1080,11 +1080,8 @@ small {
   padding: 0;
   list-style: none;
 }
-.notes-feed > li {
-  display: grid;
-  min-width: 0;
-}
 .note-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   inline-size: 100%;
@@ -1095,14 +1092,34 @@ small {
   text-align: start;
   cursor: pointer;
 }
-.note-card time {
+.note-date {
+  align-self: stretch;
+  margin: -0.85rem -1rem 0;
+  padding: 0.85rem 1rem 0.3rem;
   color: var(--muted);
   font-size: 0.8rem;
   font-weight: 600;
+  position: relative;
+  z-index: 1;
+  text-decoration: none;
+}
+.note-date:hover {
+  text-decoration: none;
+}
+.note-card-text::after {
+  content: '';
+  position: absolute;
+  inset: 0;
 }
 .note-card-text {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+  padding: 0;
   display: block;
-  margin: 0.3rem 0 0;
+  margin: 0;
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
