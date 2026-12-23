@@ -185,7 +185,7 @@ function Day({ date, ready, onDraft }: { date: string; ready: boolean; onDraft: 
             </fieldset>
           )}
           <Textarea name="note" label="Заметка" defaultValue={entry?.note}
-            maxLength={Math.max(SHORT_NOTE_MAX_LENGTH, entry?.note?.length ?? 0)} />
+            maxLength={SHORT_NOTE_MAX_LENGTH} />
         </div>
       </Form>
     </section>

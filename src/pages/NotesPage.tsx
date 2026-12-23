@@ -26,7 +26,7 @@ export function NotesPage() {
                 <Link className="note-date" to={(id.startsWith('recovery:') ? '/recovery' : '/') + '?date=' + date}>
                   <time dateTime={date}>{formatNoteDate(date, createdAt, zone)}</time>
                 </Link>
-                <button type="button" className="note-card-text" aria-pressed={pressed}
+                <button type="button" className="note-card-text" aria-pressed={pressed} title={note}
                   disabled={Boolean(pendingMark)}
                   onClick={async () => {
                     setMarkError(false)
@@ -39,7 +39,7 @@ export function NotesPage() {
                       setPendingMark(undefined)
                     }
                   }}>
-                  {note}
+                  <span>{note}</span>
                 </button>
               </li>
             )

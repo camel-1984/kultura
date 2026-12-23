@@ -509,6 +509,7 @@ await withBrowser(async ({ origin, setup, page: p, browser, restart, captureDown
       await choose('День программы', 'Push')
       await expect(button('Сохранить')).toBeDisabled()
       await p.getByRole('group', { name: 'Оценка' }).getByRole('button', { name: '3', exact: true }).click()
+      await expect(field('Заметка')).toHaveAttribute('maxlength', '35')
       await field('Заметка').fill('Рабочий подход 80 кг')
       await button('Сохранить').click()
       await expect(p.getByRole('dialog')).toHaveCount(0)
@@ -566,6 +567,23 @@ await withBrowser(async ({ origin, setup, page: p, browser, restart, captureDown
       await link('Профиль').click()
       await link('Заметки').click()
       const card = p.locator('.note-card').filter({ hasText: 'Рабочий подход' })
+      const cardHeight = (await card.boundingBox()).height
+      await link('Дневник').click()
+      await link('Восстановление').click()
+      const recoveryNote = field('Заметка')
+      await recoveryNote.pressSequentially('Ж'.repeat(40))
+      await expect(recoveryNote).toHaveValue('Ж'.repeat(35))
+      const multiline = 'Сон\nШаги\nУсталость\nОтдых\nПрогулка'
+      await recoveryNote.fill(multiline)
+      await button('Сохранить').click()
+      await link('Профиль').click()
+      await link('Заметки').click()
+      const recoveryCard = p.locator('.note-card').filter({ hasText: 'Прогулка' })
+      await expect(recoveryCard).toBeVisible()
+      for (const noteCard of [card, recoveryCard]) {
+        expect((await noteCard.boundingBox()).height).toBe(cardHeight)
+      }
+      await expect(recoveryCard.locator('.note-card-text')).toHaveAttribute('title', multiline)
       const dateLink = card.getByRole('link')
       const color = await dateLink.evaluate(node => getComputedStyle(node).color)
       await dateLink.hover()
@@ -597,7 +615,7 @@ await withBrowser(async ({ origin, setup, page: p, browser, restart, captureDown
       monitor(reopened)
       await reopened.getByRole('link', { name: 'Профиль' }).click()
       await reopened.getByRole('link', { name: 'Заметки' }).click()
-      await expect(reopened.locator('.note-card')).toHaveAttribute('data-marked', 'true')
+      await expect(reopened.locator('.note-card').filter({ hasText: 'Рабочий подход' })).toHaveAttribute('data-marked', 'true')
       expect(errors).toEqual([])
       console.log('Electron: каталог программ, тренировки из Дневника, даты регистрации, отметки заметок, Прогресс.')
       return

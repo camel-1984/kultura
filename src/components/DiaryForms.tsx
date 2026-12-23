@@ -187,7 +187,7 @@ export function EntryEditor({
         {!accessorySelected && <Textarea
           label="Заметка"
           name="note"
-          maxLength={Math.max(SHORT_NOTE_MAX_LENGTH, entry?.note?.length ?? 0)}
+          maxLength={SHORT_NOTE_MAX_LENGTH}
           value={note}
           onChange={(event) => setNote(event.currentTarget.value)}
           autosize

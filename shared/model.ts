@@ -1,4 +1,4 @@
-export const SHORT_NOTE_MAX_LENGTH = 45
+export const SHORT_NOTE_MAX_LENGTH = 35
 export const PRIVATE_NOTE_MAX_LENGTH = 20000
 export const ACCESSORY_ROUTINE_ID = 'accessory-routine'
 export type PrivateNote = { id: string; date: string; note: string; createdAt: string | null }
